@@ -12,7 +12,11 @@
     <title>Wambos Generador: ruido, tonos y barridos</title>
     <script>
       // Antes de pintar, para que no parpadee otro tema.
-      try { var theme = localStorage.getItem('theme') } catch (e) {}
+      // Wambos RTA comparte dominio y usa «theme»: solo se toma como valor inicial.
+      try {
+        var theme = localStorage.getItem('theme-generador') || localStorage.getItem('theme') || 'dark'
+        localStorage.setItem('theme-generador', theme)
+      } catch (e) {}
       if (theme === 'auto') theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
       document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark'
       // El logo de bienvenida sale al abrir la app, no en cada recarga. Wambos RTA comparte dominio y usa «splash».
@@ -34,14 +38,66 @@
       <svg class="logo" viewBox="250 90 3500 2700" fill="currentColor" aria-hidden="true"><path id="symbol" d="M294 253c-3-9 3-19 13-19q96-1 187 2c11 0 25 16 30 28l258 606 368 869q14 36 33 71 72 125 215 117c87-5 152-47 185-129 54-133 110-265 159-399 71-196 307-224 445-110 38 31 61 71 79 115q74 195 153 387a225 225 0 0 0 417-5l204-483 434-1033c12-29 27-38 57-37q80 2 162 1c10 0 17 9 13 18l-667 1572a437 437 0 0 1-278 269c-176 54-437 15-539-244q-65-169-134-338-14-37-38-68c-28-32-69-31-97 2q-22 28-35 62c-47 114-89 231-139 343a434 434 0 0 1-794 12l-205-482L296 257zm400 15c-7-16 5-34 22-34h167c20-1 26 11 32 26l368 890 53 131c11 29 22 60 60 60 37 0 46-31 57-59q70-183 143-366a401 401 0 0 1 397-267c189-2 344 94 414 261 50 120 94 242 142 363q10 27 25 49c24 30 63 27 83-5q15-28 27-60l404-999c4-10 16-23 25-24l173-1c17 0 29 17 23 33l-2 5c-153 371-309 742-459 1115-66 166-258 191-376 122-47-27-74-69-94-118l-145-365-15-37c-52-121-154-170-283-139q-105 27-142 128l-145 358-22 55c-56 158-249 186-365 123-46-25-73-65-93-112L973 936zm11 1266c-1-6 8-9 10-3q29 68 61 133c115 233 255 450 450 624a1141 1141 0 0 0 1560-8c223-203 392-445 490-734 2-6 11-5 11 2-18 258-102 491-268 692a1291 1291 0 0 1-927 491A1310 1310 0 0 1 705 1534M2730 498c-485-304-970-309-1457-1-54 34-125 9-147-51v-1c-3-7 8-23 17-30a1385 1385 0 0 1 1603-79c40 24 78 53 117 78q24 14 12 38l-1 2a98 98 0 0 1-144 44"/></svg>
       <h1 translate="no">Wambos Generador</h1>
       <p id="status" role="status"></p>
-      <label class="theme"><span>Tema</span>
-        <select id="theme">
-          <option value="dark">Oscuro</option>
-          <option value="light">Claro</option>
-          <option value="auto">Automático</option>
-        </select>
-      </label>
+      <button id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings">Configuración</button>
     </header>
+
+    <dialog id="settings" aria-labelledby="settings-title">
+      <div class="settings-head">
+        <h2 id="settings-title">Configuración</h2>
+        <button id="settings-close" type="button" aria-label="Cerrar configuración" title="Cerrar">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13" /></svg>
+        </button>
+      </div>
+      <section aria-labelledby="presets-title">
+        <h3 id="presets-title">Ajustes guardados</h3>
+        <form id="preset-form" class="row">
+          <label>Nombre
+            <input id="preset-name" type="text" maxlength="40" autocomplete="off" />
+          </label>
+          <button type="submit">Guardar</button>
+        </form>
+        <ul id="presets"></ul>
+        <p class="help">Guarda la señal, el nivel y el resto de controles como están ahora. Pulsa un nombre para recuperarlos.</p>
+      </section>
+      <section aria-labelledby="export-title">
+        <h3 id="export-title">Exportar WAV</h3>
+        <div class="row">
+          <label>Duración
+            <select id="export-seconds">
+              <option value="10">10&nbsp;s</option>
+              <option value="30">30&nbsp;s</option>
+              <option value="60">1&nbsp;min</option>
+              <option value="300">5&nbsp;min</option>
+            </select>
+          </label>
+          <button id="export" type="button">Exportar</button>
+        </div>
+        <p id="export-info" class="help" role="status"></p>
+      </section>
+      <section aria-labelledby="general-title">
+        <h3 id="general-title">General</h3>
+        <div class="row">
+          <label>Detener sola
+            <select id="timer">
+              <option value="0">Nunca</option>
+              <option value="1">Tras 1&nbsp;min</option>
+              <option value="5">Tras 5&nbsp;min</option>
+              <option value="10">Tras 10&nbsp;min</option>
+              <option value="30">Tras 30&nbsp;min</option>
+              <option value="60">Tras 1&nbsp;h</option>
+            </select>
+          </label>
+          <label>Tema
+            <select id="theme">
+              <option value="dark">Oscuro</option>
+              <option value="light">Claro</option>
+              <option value="auto">Automático</option>
+            </select>
+          </label>
+        </div>
+        <p class="help">Con teclado: Espacio inicia o detiene; las flechas izquierda y derecha cambian de banda en el tono y en el ruido rosa por bandas.</p>
+      </section>
+    </dialog>
 
     <div id="update" role="status" hidden>
       <span>Hay una versión nueva. Al actualizar se detiene el sonido; los ajustes se conservan.</span>
@@ -75,6 +131,7 @@
         <label><input type="radio" name="signal" value="pink" /><span>Ruido rosa</span></label>
         <label><input type="radio" name="signal" value="tone" /><span>Tono puro</span></label>
         <label><input type="radio" name="signal" value="sweep" /><span>Barrido</span></label>
+        <label><input type="radio" name="signal" value="pulse" /><span>Pulso</span></label>
       </fieldset>
 
       <div class="plot">
@@ -82,6 +139,28 @@
       </div>
 
       <div class="controls">
+        <div id="pink-controls" class="group" role="group" aria-label="Ruido rosa" hidden>
+          <label>Ancho de banda
+            <select id="pink-width">
+              <option value="0">Completo</option>
+              <option value="1">1 octava</option>
+              <option value="3">1/3 de octava</option>
+            </select>
+          </label>
+          <label class="pink-band">Centro
+            <select id="pink-hz"></select>
+          </label>
+          <div class="bands pink-band" role="group" aria-labelledby="pink-bands-label">
+            <span id="pink-bands-label">Banda</span>
+            <div>
+              <button id="pink-down" type="button">Anterior</button>
+              <button id="pink-up" type="button">Siguiente</button>
+            </div>
+          </div>
+        </div>
+
+        <p id="pulse-help" class="help" hidden>Un pulso positivo por segundo: el cono del altavoz debería moverse hacia fuera. Si se mueve hacia dentro, algo invierte la polaridad: el altavoz, un cable o el equipo.</p>
+
         <div id="tone-controls" class="group" role="group" aria-label="Tono" hidden>
           <label class="grow">Frecuencia, de 20 Hz a 20 kHz
             <input id="hz-slider" type="range" min="0" max="1000" step="1" />
@@ -118,7 +197,17 @@
           <label>Máxima (Hz)
             <input id="to" type="text" inputmode="decimal" autocomplete="off" />
           </label>
-          <label>Duración total
+          <label id="step-box" hidden>Tiempo por paso
+            <select id="step-seconds">
+              <option value="0.5">0,5&nbsp;s</option>
+              <option value="1">1&nbsp;s</option>
+              <option value="2">2&nbsp;s</option>
+              <option value="3">3&nbsp;s</option>
+              <option value="5">5&nbsp;s</option>
+              <option value="10">10&nbsp;s</option>
+            </select>
+          </label>
+          <label id="seconds-box">Duración total
             <select id="seconds">
               <option value="1">1&nbsp;s</option>
               <option value="3">3&nbsp;s</option>
@@ -133,6 +222,14 @@
         </div>
 
         <div class="group">
+          <label>Canal
+            <select id="channel">
+              <option value="both">Ambos</option>
+              <option value="left">Izquierdo</option>
+              <option value="right">Derecho</option>
+              <option value="inverted">Derecho invertido</option>
+            </select>
+          </label>
           <label class="grow">Nivel <output id="level-value" for="level"></output>
             <input id="level" type="range" min="-80" max="0" step="1" />
           </label>
@@ -144,7 +241,8 @@
       <button id="install" type="button" hidden>Instalar app</button>
       <p id="install-ios" hidden>Para instalarla, toca Compartir y después «Añadir a pantalla de inicio».</p>
       <p id="offline-ready" hidden>Lista para usarse sin conexión.</p>
-      <p>El nivel es relativo al máximo digital (dBFS). Todas las señales suenan con el mismo valor eficaz.</p>
+      <p>El nivel es relativo al máximo digital (dBFS). Todas las señales suenan con el mismo valor eficaz, salvo el pulso, que indica su pico.</p>
+      <p><a href="https://carlosossah-dot.github.io/wambos-rta/" target="_blank" rel="noopener">Abrir Wambos RTA</a></p>
       <p id="version"></p>
     </footer>
     <script type="module" src="/src/main.ts"></script>

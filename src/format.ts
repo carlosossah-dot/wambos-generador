@@ -27,3 +27,11 @@ export function formatDate(time: number): string {
 export function formatSeconds(seconds: number): string {
   return `${one.format(seconds)}\u00a0s`
 }
+
+export function formatTime(time: number): string {
+  return new Date(time).toLocaleTimeString('es', { timeStyle: 'short' })
+}
+
+export function formatSize(bytes: number): string {
+  return `${one.format(bytes / 1e6)}\u00a0MB`
+}

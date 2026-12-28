@@ -1,8 +1,10 @@
 // Verifica la app compilada en Edge real (o CHANNEL=chrome). Uso: npm run build && npm run e2e
+// Con JOBS=<número> cambia cuántas páginas prueba a la vez.
 // Con SHOTS=<carpeta> guarda capturas de pantalla.
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { availableParallelism } from 'node:os'
 import { extname } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
@@ -19,6 +21,20 @@ function spy() {
       super(...args)
       window.analyser = this
     }
+  }
+  // Escucha aparte lo que llega a cada canal de la salida.
+  const connect = AudioNode.prototype.connect
+  AudioNode.prototype.connect = function (target, ...rest) {
+    if (target instanceof AudioDestinationNode) {
+      const splitter = new ChannelSplitterNode(this.context, { numberOfOutputs: 2 })
+      connect.call(this, splitter)
+      window.sides = [0, 1].map((side) => {
+        const tap = new Original(this.context, { fftSize: 8192 })
+        connect.call(splitter, tap, side)
+        return tap
+      })
+    }
+    return connect.call(this, target, ...rest)
   }
 }
 /** Nivel eficaz (dBFS de un seno), frecuencia del bin más alto y caída entre 200–400 Hz y 3200–6400 Hz. */
@@ -172,7 +188,9 @@ const scenarios = {
     await page.waitForFunction(() => window.analyser.context.state === 'suspended')
     const barColor = () => page.locator('meta[name="theme-color"]').getAttribute('content')
     assert.equal(await barColor(), '#25282b')
+    await page.click('#settings-toggle')
     await page.selectOption('#theme', 'light')
+    await page.click('#settings-close')
     assert.equal(await barColor(), '#d6d9db')
     await shot('claro')
     await page.reload()
@@ -204,10 +222,15 @@ const scenarios = {
     await page.press('#from', 'Enter')
     assert.deepEqual([await page.inputValue('#from'), await page.inputValue('#to')], ['500', '1000'])
     await page.selectOption('#seconds', '5')
+    assert.ok(await page.locator('#step-seconds').isHidden())
     await page.click('#play')
     await playing(page, 'Detener')
     for (const shape of ['log', 'linear', 'steps']) {
       await page.selectOption('#shape', shape)
+      if (shape === 'steps') {
+        assert.ok(await page.locator('#seconds').isHidden())
+        await page.selectOption('#step-seconds', '1')
+      }
       for (const direction of ['up', 'down']) {
         await page.selectOption('#direction', direction)
         await sounding(0.5)
@@ -218,7 +241,7 @@ const scenarios = {
         assert.ok(direction === 'up' ? second > first : second < first, `${shape} ${direction}: ${first} → ${second}`)
         if (shape === 'steps') {
           assert.ok([500, 630, 800, 1000].includes(second), `paso: ${second}`)
-          assert.match(await page.locator('#elapsed').innerText(), /^[1-4] de 4$/)
+          assert.match(await page.locator('#elapsed').innerText(), /^[34] de 4$/) // a los 2,3 s, con pasos de 1 s
         }
       }
     }
@@ -245,6 +268,213 @@ const scenarios = {
     await page.evaluate(() => localStorage.setItem('generator', JSON.stringify({ signal: 'sweep', from: 800, to: 100 })))
     await page.reload()
     assert.deepEqual([await page.inputValue('#from'), await page.inputValue('#to'), await page.inputValue('#direction')], ['100', '800', 'down'])
+  },
+
+  async salida(page, shot) {
+    await page.addInitScript(() => {
+      window.locks = 0
+      Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => {
+        window.locks++
+        const lock = { released: false, release: async () => {
+          if (!lock.released) window.locks--
+          lock.released = true
+        } }
+        return lock
+      } } })
+    })
+    await page.reload()
+    const locks = () => page.evaluate(() => window.locks)
+    await page.check('input[value=tone]')
+    await page.click('#play')
+    await playing(page, 'Detener')
+    await page.waitForFunction(() => window.locks === 1)
+    for (const [channel, left, right, status] of [
+      ['both', -30, -30, 'Sonando: tono puro.'],
+      ['left', -30, -Infinity, 'Sonando: tono puro, solo canal izquierdo.'],
+      ['inverted', -30, -30, 'Sonando: tono puro, con el derecho invertido.'],
+      ['right', -Infinity, -30, 'Sonando: tono puro, solo canal derecho.'],
+    ]) {
+      await page.selectOption('#channel', channel)
+      const shown = await measure(page) // espera a que el audio avance
+      near(shown.db, -30, 0.5, `nivel mostrado con ${channel}`)
+      const levels = await page.evaluate(() => window.sides.map((tap) => {
+        const samples = new Float32Array(tap.fftSize)
+        tap.getFloatTimeDomainData(samples)
+        return 10 * Math.log10(samples.reduce((sum, v) => sum + 2 * v * v, 0) / samples.length)
+      }))
+      for (const [side, expected] of [left, right].entries()) {
+        if (expected === -Infinity) assert.ok(levels[side] < -100, `${channel}: el otro canal suena a ${levels[side]}`)
+        else near(levels[side], expected, 0.5, `${channel}, canal ${side}`)
+      }
+      assert.equal(await page.locator('#status').innerText(), status)
+      if (channel === 'both' || channel === 'inverted') {
+        // Relación entre los dos canales en el mismo instante: 1 iguales, −1 opuestos.
+        const relation = await page.evaluate(() => {
+          const [a, b] = window.sides.map((tap) => {
+            const samples = new Float32Array(tap.fftSize)
+            tap.getFloatTimeDomainData(samples)
+            return samples
+          })
+          return a.reduce((sum, v, i) => sum + v * b[i], 0) / a.reduce((sum, v) => sum + v * v, 0)
+        })
+        near(relation, channel === 'both' ? 1 : -1, 0.01, `polaridad con ${channel}`)
+      }
+    }
+    await shot('salida')
+    assert.equal(await locks(), 1, 'una sola petición de pantalla encendida')
+    await page.click('#play')
+    await playing(page, 'Iniciar')
+    assert.equal(await locks(), 0, 'al detener se libera la pantalla')
+    await page.reload()
+    assert.equal(await page.inputValue('#channel'), 'right')
+  },
+
+  async bandas(page, shot) {
+    await page.click('#play')
+    await playing(page, 'Detener')
+    assert.ok(await page.locator('#pink-hz').isHidden())
+    await page.selectOption('#pink-width', '3')
+    assert.equal(await page.inputValue('#pink-hz'), '1000')
+    let result = await measure(page)
+    near(result.hz, 1000, 130, 'centro de la banda de 1/3 de octava')
+    near(result.db, -30, 1.5, 'nivel de la banda')
+    await shot('rosa-tercio')
+    await page.click('#pink-up')
+    assert.equal(await page.inputValue('#pink-hz'), '1250')
+    await page.selectOption('#pink-width', '1')
+    assert.equal(await page.inputValue('#pink-hz'), '1000')
+    await page.selectOption('#pink-hz', '63')
+    await page.waitForTimeout(1500)
+    await shot('rosa-octava')
+    result = await measure(page)
+    near(result.hz, 63, 30, 'centro de la banda de una octava')
+    assert.match(await page.locator('#elapsed').innerText(), /63/)
+    await page.reload()
+    assert.deepEqual([await page.inputValue('#pink-width'), await page.inputValue('#pink-hz')], ['1', '63'])
+  },
+
+  async pulso(page, shot) {
+    await page.check('input[value=pulse]')
+    await page.locator('#level').fill('-6')
+    await page.click('#play')
+    await playing(page, 'Detener')
+    // Extremos de lo que sale durante algo más de un segundo.
+    const [low, high] = await page.evaluate(async () => {
+      const { analyser } = window
+      const samples = new Float32Array(analyser.fftSize)
+      const end = analyser.context.currentTime + 1.5
+      let [low, high] = [0, 0]
+      while (analyser.context.currentTime < end) {
+        analyser.getFloatTimeDomainData(samples)
+        for (const v of samples) [low, high] = [Math.min(low, v), Math.max(high, v)]
+        await new Promise((resolve) => setTimeout(resolve, 40))
+      }
+      return [low, high]
+    })
+    near(20 * Math.log10(high), -6, 0.1, 'pico del pulso')
+    assert.equal(low, 0, 'el pulso no baja de cero')
+    await shot('pulso')
+  },
+
+  async archivo(page, shot) {
+    await page.addInitScript(() => (navigator.canShare = () => false))
+    await page.reload()
+    await page.click('#settings-toggle')
+    const save = async () => {
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')])
+      const wav = await readFile(await download.path())
+      const frames = wav.readUInt32LE(40) / 6
+      let power = 0
+      for (let i = 0; i < frames; i++) power += (wav.readIntLE(44 + 6 * i, 3) / 2 ** 23) ** 2
+      return { name: download.suggestedFilename(), wav, frames, db: 10 * Math.log10((2 * power) / frames) }
+    }
+    const pink = await save()
+    assert.equal(pink.name, 'ruido-rosa_-30dBFS_10s.wav')
+    assert.equal(pink.wav.toString('latin1', 0, 4), 'RIFF')
+    assert.equal(pink.frames, 480000)
+    near(pink.db, -30, 0.7, 'nivel del WAV')
+    await shot('configuracion')
+    await page.click('#settings-close')
+    await page.check('input[value=sweep]')
+    await page.selectOption('#seconds', '3')
+    await page.click('#settings-toggle')
+    assert.ok(await page.locator('#export-seconds').isDisabled())
+    const sweep = await save()
+    assert.equal(sweep.name, 'barrido_20-20000Hz_-30dBFS_3s.wav')
+    assert.equal(sweep.frames, 3.06 * 48000)
+  },
+
+  async ajustes(page, shot) {
+    // Los minutos del temporizador pasan 60 veces más deprisa. RTA guarda su propio tema en el mismo dominio.
+    await page.addInitScript(() => {
+      const original = window.setTimeout
+      window.setTimeout = (task, delay, ...rest) => original(task, delay >= 60000 ? delay / 60 : delay, ...rest)
+    })
+    await page.evaluate(() => {
+      localStorage.clear()
+      localStorage.setItem('theme', 'light')
+    })
+    await page.reload()
+    const theme = () => page.locator('html').getAttribute('data-theme')
+    assert.equal(await theme(), 'light', 'parte del tema que ya había')
+    await page.evaluate(() => localStorage.setItem('theme', 'dark'))
+    await page.reload()
+    assert.equal(await theme(), 'light', 'cambiarlo en RTA ya no lo cambia aquí')
+
+    // Guardar, cambiar y recuperar.
+    await page.check('input[value=tone]')
+    await page.fill('#hz', '63')
+    await page.press('#hz', 'Enter')
+    await page.click('#settings-toggle')
+    await page.fill('#preset-name', 'Sub <b>63</b>')
+    await page.press('#preset-name', 'Enter')
+    await page.fill('#preset-name', 'Otro')
+    await page.press('#preset-name', 'Enter')
+    await page.click('#settings-close')
+    await page.check('input[value=white]')
+    await page.reload()
+    await page.click('#settings-toggle')
+    assert.deepEqual(await page.locator('#presets .use').allInnerTexts(), ['Sub <b>63</b>', 'Otro'])
+    await shot('guardados')
+    await page.locator('#presets .use').first().click()
+    assert.ok(await page.isChecked('input[value=tone]'))
+    assert.equal(await page.inputValue('#hz'), '63')
+    page.once('dialog', (dialog) => dialog.accept())
+    await page.click('[aria-label="Quitar Otro"]')
+    assert.equal(await page.locator('#presets li').count(), 1)
+
+    // Escape cierra la ventana y devuelve el foco al botón.
+    await page.keyboard.press('Escape')
+    assert.ok(await page.locator('#settings').isHidden())
+    await page.waitForFunction(() => document.activeElement.id === 'settings-toggle', null, { timeout: 3000 })
+
+    // Atajos.
+    await page.evaluate(() => document.activeElement.blur())
+    await page.keyboard.press('Space')
+    await playing(page, 'Detener')
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await page.inputValue('#hz'), '80')
+    await page.keyboard.press('ArrowLeft')
+    assert.equal(await page.inputValue('#hz'), '63')
+    await page.keyboard.press('Space')
+    await playing(page, 'Iniciar')
+    await page.focus('#hz')
+    await page.keyboard.press('Space')
+    await page.waitForTimeout(200)
+    assert.equal(await page.locator('#play').innerText(), 'Iniciar', 'escribiendo, el espacio no inicia')
+    // Tras elegir la señal con el ratón, las flechas no cambian de señal.
+    await page.locator('.signals label', { hasText: 'Tono puro' }).click()
+    await page.keyboard.press('ArrowRight')
+    assert.ok(await page.isChecked('input[value=tone]'))
+
+    // Temporizador.
+    await page.click('#settings-toggle')
+    await page.selectOption('#timer', '1')
+    await page.click('#settings-close')
+    await page.click('#play')
+    await page.waitForFunction(() => /Se detiene a las \d/.test(document.querySelector('#status').textContent))
+    await playing(page, 'Iniciar')
+    assert.equal(await page.locator('#status').innerText(), 'Detenido por el temporizador.')
   },
 
   async inicio(page, shot) {
@@ -341,7 +571,11 @@ async function run(name, size) {
 }
 
 try {
-  await Promise.all(Object.keys(scenarios).flatMap((name) => Object.keys(sizes).map((size) => run(name, size))))
+  const queue = Object.keys(scenarios).flatMap((name) => Object.keys(sizes).map((size) => [name, size]))
+  // Tantas páginas a la vez como núcleos: con más, el audio se entrecorta y las medidas fallan.
+  await Promise.all(Array.from({ length: Number(process.env.JOBS) || availableParallelism() }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) await run(...next)
+  }))
 } finally {
   await browser.close()
   await server.close()

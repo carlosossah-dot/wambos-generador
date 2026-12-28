@@ -9,6 +9,14 @@ export const BANDS = [
   2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000,
 ]
 
+/** Centros nominales de las bandas de una octava. */
+const OCTAVES = BANDS.filter((_, i) => i % 3 === 2 && i < 30)
+
+/** Centros según las bandas por octava: 1 o, si no, 3. */
+export function bandCenters(perOctave: number): number[] {
+  return perOctave === 1 ? OCTAVES : BANDS
+}
+
 /** Frecuencia → posición de 0 a 1 en el eje logarítmico. */
 export function hzToUnit(hz: number): number {
   return Math.log(hz / MIN_HZ) / LOG_SPAN
@@ -28,17 +36,21 @@ export function roundHz(hz: number): number {
   return clampHz(Number((Math.round(hz / step) * step).toFixed(1)))
 }
 
-/** Banda siguiente (+1) o anterior (−1) a una frecuencia. */
-export function nextBand(hz: number, direction: 1 | -1): number {
-  return direction > 0
-    ? (BANDS.find((band) => band > hz) ?? MAX_HZ)
-    : (BANDS.findLast((band) => band < hz) ?? MIN_HZ)
+/** Banda siguiente (+1) o anterior (−1) a una frecuencia; en los extremos, la última. */
+export function nextBand(hz: number, direction: 1 | -1, bands = BANDS): number {
+  return direction > 0 ? (bands.find((band) => band > hz) ?? bands.at(-1)!) : (bands.findLast((band) => band < hz) ?? bands[0])
 }
 
-/** Límites de la banda de 1/3 de octava que contiene una frecuencia, con centros exactos en base 10. */
-export function bandEdges(hz: number): [number, number] {
+/** Centro más próximo a una frecuencia, en octavas. */
+export function nearestBand(hz: number, bands: number[]): number {
+  return bands.reduce((best, band) => (Math.abs(Math.log(band / hz)) < Math.abs(Math.log(best / hz)) ? band : best))
+}
+
+/** Límites de la banda de 1/3 de octava (o de una octava) centrada en la banda de una frecuencia, con centros exactos en base 10. */
+export function bandEdges(hz: number, perOctave = 3): [number, number] {
   const band = Math.round(10 * Math.log10(hz))
-  return [10 ** ((band - 0.5) / 10), 10 ** ((band + 0.5) / 10)]
+  const half = perOctave === 1 ? 1.5 : 0.5
+  return [10 ** ((band - half) / 10), 10 ** ((band + half) / 10)]
 }
 
 /** Pasos del barrido escalonado: los dos extremos y las bandas de 1/3 de octava que hay entre ellos. */

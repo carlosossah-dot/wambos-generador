@@ -1,15 +1,21 @@
-import { Engine, MAX_LEVEL, type Settings, type Signal } from './audio/engine'
-import { MAX_HZ, MIN_HZ, type SweepShape, clampHz, hzToUnit, nextBand, parseHz, roundHz, sweepHz, sweepSteps, unitToHz } from './frequency'
-import { formatDate, formatDb, formatField, formatHz, formatSeconds, setText } from './format'
+import { Engine } from './audio/engine'
+import { exportSeconds, renderFile, saveFile } from './export'
+import { MAX_HZ, MIN_HZ, type SweepShape, bandCenters, bandEdges, clampHz, hzToUnit, nearestBand, nextBand, parseHz, roundHz, sweepHz, sweepSteps, unitToHz } from './frequency'
+import { formatDate, formatDb, formatField, formatHz, formatSeconds, formatSize, formatTime, setText } from './format'
+import { setupPresets } from './presets'
 import { setupPwa } from './pwa'
+import { type Channel, MAX_LEVEL, NAMES, type PinkWidth, type Settings, type Signal, readSettings } from './settings'
+import { setupSettingsWindow } from './settings-window'
+import { setupShortcuts } from './shortcuts'
 import { setupSplash } from './splash'
 import { SpectrumView } from './spectrum-view'
+import { keepAwake } from './wake-lock'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
 setupSplash($('splash'))
 
-const NAMES: Record<Signal, string> = { white: 'Ruido blanco', pink: 'Ruido rosa', tone: 'Tono puro', sweep: 'Barrido' }
+const CHANNELS: Record<Channel, string> = { both: '', left: ', solo canal izquierdo', right: ', solo canal derecho', inverted: ', con el derecho invertido' }
 
 const play = $<HTMLButtonElement>('play')
 const status = $('status')
@@ -18,44 +24,57 @@ const hzSlider = $<HTMLInputElement>('hz-slider')
 const shape = $<HTMLSelectElement>('shape')
 const direction = $<HTMLSelectElement>('direction')
 const seconds = $<HTMLSelectElement>('seconds')
+const stepSeconds = $<HTMLSelectElement>('step-seconds')
+const channel = $<HTMLSelectElement>('channel')
+const pinkWidth = $<HTMLSelectElement>('pink-width')
+const pinkHz = $<HTMLSelectElement>('pink-hz')
+const timer = $<HTMLSelectElement>('timer')
+const exportButton = $<HTMLButtonElement>('export')
+const exportLength = $<HTMLSelectElement>('export-seconds')
 const repeat = $<HTMLInputElement>('repeat')
 const theme = $<HTMLSelectElement>('theme')
 const canvas = $<HTMLCanvasElement>('plot')
 const signals = [...document.querySelectorAll<HTMLInputElement>('input[name=signal]')]
 
-const settings: Settings = { signal: 'pink', db: -30, hz: 1000, shape: 'log', down: false, from: MIN_HZ, to: MAX_HZ, seconds: 10, repeat: true }
-restore()
+const settings = stored()
 
 let progress = 0
 /** Pasos del barrido escalonado con los extremos actuales. */
 let steps = sweepSteps(settings.from, settings.to)
 const engine = new Engine(settings, (value) => (progress = value), () => {
   progress = 0
+  schedule()
   refresh()
   setText(status, settings.signal === 'sweep' ? 'Barrido terminado.' : 'El navegador ha detenido el audio.')
 })
 const view = new SpectrumView(canvas, draw)
 
-/** Ajustes guardados; lo que falte o esté dañado se queda como estaba. */
-function restore(): void {
+function stored(): Settings {
   try {
-    const saved = JSON.parse(localStorage.getItem('generator') ?? '{}')
-    const inRange = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && value >= min && value <= max
-    if (Object.hasOwn(NAMES, saved.signal)) settings.signal = saved.signal
-    if (inRange(saved.db, Number(level.min), MAX_LEVEL[settings.signal])) settings.db = saved.db
-    for (const key of ['hz', 'from', 'to'] as const) if (inRange(saved[key], MIN_HZ, MAX_HZ)) settings[key] = saved[key]
-    if ([...shape.options].some((option) => option.value === saved.shape)) settings.shape = saved.shape
-    if (typeof saved.down === 'boolean') settings.down = saved.down
-    // Antes, un barrido descendente se guardaba con los extremos al revés.
-    if (settings.from > settings.to) {
-      [settings.from, settings.to] = [settings.to, settings.from]
-      settings.down = true
-    }
-    if ([...seconds.options].some((option) => Number(option.value) === saved.seconds)) settings.seconds = saved.seconds
-    if (typeof saved.repeat === 'boolean') settings.repeat = saved.repeat
+    return readSettings(JSON.parse(localStorage.getItem('generator') ?? 'null'))
   } catch {
-    // Almacenamiento bloqueado o dañado.
+    return readSettings(null) // almacenamiento bloqueado o dañado
   }
+}
+
+/** Momento en que se detendrá sola, o null. */
+let stopAt: number | null = null
+let stopTimer = 0
+
+/** Pone en marcha el temporizador, o lo quita si está parada o es «Nunca». */
+function schedule(): void {
+  clearTimeout(stopTimer)
+  stopAt = null
+  if (!engine.playing || settings.timer === 0) return
+  const wait = settings.timer * 60000
+  stopAt = Date.now() + wait
+  stopTimer = window.setTimeout(() => {
+    engine.stop()
+    progress = 0
+    schedule()
+    refresh()
+    setText(status, 'Detenido por el temporizador.')
+  }, wait)
 }
 
 /** Aplica un cambio al sonido, a la página y a lo guardado. */
@@ -72,6 +91,15 @@ function change(next: Partial<Settings>): void {
   refresh()
 }
 
+function pinkByBands(): boolean {
+  return settings.signal === 'pink' && settings.pinkWidth > 0
+}
+
+function pinkRange(): [number, number] {
+  const [low, high] = bandEdges(settings.pinkHz, settings.pinkWidth)
+  return [clampHz(low), clampHz(high)]
+}
+
 function currentHz(): number {
   return settings.signal === 'sweep' ? sweepHz({ ...settings, steps }, progress) : settings.hz
 }
@@ -81,7 +109,20 @@ function refresh(): void {
   for (const input of signals) input.checked = input.value === signal
   $('tone-controls').hidden = signal !== 'tone'
   $('sweep-controls').hidden = signal !== 'sweep'
-  $('elapsed-box').hidden = signal !== 'sweep'
+  $('pink-controls').hidden = signal !== 'pink'
+  $('pulse-help').hidden = signal !== 'pulse'
+  $('elapsed-box').hidden = signal !== 'sweep' && !pinkByBands()
+
+  const centers = bandCenters(settings.pinkWidth)
+  if (pinkHz.options.length !== centers.length) pinkHz.replaceChildren(...centers.map((center) => new Option(`${formatField(center)}\u00a0Hz`, String(center))))
+  pinkWidth.value = String(settings.pinkWidth)
+  pinkHz.value = String(settings.pinkHz)
+  for (const element of document.querySelectorAll<HTMLElement>('.pink-band')) element.hidden = settings.pinkWidth === 0
+  $<HTMLButtonElement>('pink-down').disabled = settings.pinkHz === centers[0]
+  $<HTMLButtonElement>('pink-up').disabled = settings.pinkHz === centers.at(-1)
+  timer.value = String(settings.timer)
+  exportLength.disabled = signal === 'sweep'
+  showExport()
   canvas.classList.toggle('selectable', signal === 'tone')
 
   level.max = String(MAX_LEVEL[signal])
@@ -99,23 +140,31 @@ function refresh(): void {
   $<HTMLButtonElement>('band-up').disabled = hz >= MAX_HZ
   shape.value = settings.shape
   direction.value = settings.down ? 'down' : 'up'
+  $('seconds-box').hidden = settings.shape === 'steps'
+  $('step-box').hidden = settings.shape !== 'steps'
   seconds.value = String(settings.seconds)
+  stepSeconds.value = String(settings.stepSeconds)
+  channel.value = settings.channel
   repeat.checked = settings.repeat
 
   setText(play, engine.playing ? 'Detener' : 'Iniciar')
   play.classList.toggle('stop', engine.playing)
+  keepAwake(engine.playing)
   status.classList.remove('error')
-  setText(status, engine.playing ? `Sonando: ${NAMES[signal].toLowerCase()}.` : 'Detenido. Baja el volumen del equipo antes de iniciar.')
+  setText(status, engine.playing ? `Sonando: ${NAMES[signal].toLowerCase()}${CHANNELS[settings.channel]}.${stopAt === null ? '' : ` Se detiene a las ${formatTime(stopAt)}.`}` : 'Detenido. Baja el volumen del equipo antes de iniciar.')
   draw()
 }
 
 function draw(): void {
   const { signal } = settings
-  const noise = signal === 'white' || signal === 'pink'
+  const noise = signal !== 'tone' && signal !== 'sweep'
   const hz = currentHz()
   setText($('main-label'), noise ? 'Señal' : signal === 'tone' ? 'Frecuencia del tono' : 'Frecuencia del barrido')
   setText($('main-value'), noise ? NAMES[signal] : formatHz(hz))
-  if (settings.shape === 'steps') {
+  if (signal === 'pink') {
+    setText($('elapsed-label'), 'Banda')
+    setText($('elapsed'), `${formatField(settings.pinkHz)}\u00a0Hz`)
+  } else if (settings.shape === 'steps') {
     const step = steps.indexOf(hz) + 1
     setText($('elapsed-label'), 'Paso')
     setText($('elapsed'), `${settings.down ? steps.length + 1 - step : step} de ${steps.length}`)
@@ -126,7 +175,8 @@ function draw(): void {
   view.draw({
     analyser: engine.playing ? engine.analyser : null,
     marker: noise ? null : hz,
-    range: signal === 'sweep' ? [settings.from, settings.to] : null,
+    range: signal === 'sweep' ? [settings.from, settings.to] : pinkByBands() ? pinkRange() : null,
+    pulse: signal === 'pulse',
     steps: signal === 'sweep' && settings.shape === 'steps' ? steps : null,
   })
 }
@@ -149,12 +199,14 @@ play.addEventListener('click', async () => {
   progress = 0
   if (engine.playing) {
     engine.stop()
+    schedule()
     refresh()
     return
   }
   play.disabled = true
   try {
     await engine.start()
+    schedule()
     refresh()
     // Al parar y reiniciar deprisa puede quedar uno pendiente.
     cancelAnimationFrame(frame)
@@ -173,6 +225,8 @@ for (const input of signals) {
     progress = 0
     change({ signal: input.value as Signal })
   })
+  // Tras elegir con el ratón, las flechas quedan para cambiar de banda (con el teclado, «detail» es 0).
+  input.addEventListener('click', (event) => event.detail > 0 && input.blur())
 }
 level.addEventListener('input', () => change({ db: Number(level.value) }))
 hzSlider.addEventListener('input', () => change({ hz: roundHz(unitToHz(Number(hzSlider.value) / 1000)) }))
@@ -187,6 +241,54 @@ direction.addEventListener('change', () => {
   change({ down: direction.value === 'down' })
 })
 seconds.addEventListener('change', () => change({ seconds: Number(seconds.value) }))
+stepSeconds.addEventListener('change', () => change({ stepSeconds: Number(stepSeconds.value) }))
+channel.addEventListener('change', () => change({ channel: channel.value as Channel }))
+pinkWidth.addEventListener('change', () => {
+  const width = Number(pinkWidth.value) as PinkWidth
+  change({ pinkWidth: width, pinkHz: nearestBand(settings.pinkHz, bandCenters(width)) })
+})
+pinkHz.addEventListener('change', () => change({ pinkHz: Number(pinkHz.value) }))
+const stepPink = (direction: 1 | -1) => change({ pinkHz: nextBand(settings.pinkHz, direction, bandCenters(settings.pinkWidth)) })
+$('pink-down').addEventListener('click', () => stepPink(-1))
+$('pink-up').addEventListener('click', () => stepPink(1))
+timer.addEventListener('change', () => {
+  settings.timer = Number(timer.value)
+  schedule()
+  change({})
+})
+setupShortcuts(() => play.click(), (direction) => {
+  if (settings.signal === 'tone') change({ hz: nextBand(settings.hz, direction) })
+  else if (pinkByBands()) stepPink(direction)
+})
+
+setupSettingsWindow($<HTMLDialogElement>('settings'), $('settings-toggle'), $('settings-close'), [...document.querySelectorAll<HTMLElement>('header, #update, main, footer')])
+setupPresets($<HTMLFormElement>('preset-form'), $('presets'), () => settings, (preset) => {
+  progress = 0
+  settings.timer = preset.settings.timer
+  schedule()
+  change(preset.settings)
+})
+
+/** Qué se va a exportar y cuánto ocupará. */
+function showExport(): void {
+  const length = exportSeconds(settings, Number(exportLength.value))
+  const what = settings.signal === 'sweep' ? 'El barrido entero, una vez' : NAMES[settings.signal]
+  setText($('export-info'), `${what}, a ${formatDb(settings.db)}: ${formatSeconds(length)}, ${formatSize(length * 288000)}. Estéreo, 48\u00a0kHz y 24\u00a0bits.`)
+}
+exportLength.addEventListener('change', showExport)
+exportButton.addEventListener('click', async () => {
+  exportButton.disabled = true
+  setText($('export-info'), 'Creando el archivo…')
+  try {
+    await saveFile(await renderFile({ ...settings }, Number(exportLength.value)))
+    showExport()
+  } catch (error) {
+    console.error(error)
+    setText($('export-info'), 'No se pudo crear el archivo. Prueba con una duración menor.')
+  }
+  exportButton.disabled = false
+})
+
 repeat.addEventListener('change', () => change({ repeat: repeat.checked }))
 
 for (const key of ['hz', 'from', 'to'] as const) {
@@ -223,14 +325,14 @@ function applyTheme(): void {
   draw()
 }
 try {
-  theme.value = localStorage.getItem('theme') ?? 'dark'
+  theme.value = localStorage.getItem('theme-generador') ?? 'dark'
 } catch {
   // Queda el oscuro.
 }
 if (!theme.value) theme.value = 'dark'
 theme.addEventListener('change', () => {
   try {
-    localStorage.setItem('theme', theme.value)
+    localStorage.setItem('theme-generador', theme.value)
   } catch {
     // Dura hasta recargar.
   }

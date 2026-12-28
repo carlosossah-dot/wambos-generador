@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { BANDS, bandEdges, hzToUnit, nextBand, parseHz, roundHz, sweepSteps, unitToHz } from './frequency'
+import { BANDS, bandCenters, bandEdges, hzToUnit, nearestBand, nextBand, parseHz, roundHz, sweepSteps, unitToHz } from './frequency'
 
 it.each([
   ['1000', 1000], ['31,5', 31.5], ['31.5', 31.5], ['1.000', 1000], ['12.500,5 Hz', 12500.5],
@@ -35,4 +35,12 @@ it('cada banda contiene su centro y empieza donde acaba la anterior', () => {
     expect(low < band && band < high).toBe(true)
     if (i > 0) expect(bandEdges(BANDS[i - 1])[1]).toBeCloseTo(low, 6)
   })
+})
+
+it('las bandas de una octava son contiguas', () => {
+  const octaves = bandCenters(1)
+  expect(octaves).toEqual([31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000])
+  octaves.slice(1).forEach((hz, i) => expect(bandEdges(octaves[i], 1)[1]).toBeCloseTo(bandEdges(hz, 1)[0], 6))
+  expect(nearestBand(20, octaves)).toBe(31.5)
+  expect(nearestBand(800, octaves)).toBe(1000)
 })

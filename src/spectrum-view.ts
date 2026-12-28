@@ -11,6 +11,10 @@ const SINE_OFFSET = -20 * Math.log10(0.5 * 0.42)
 const PEAK_WIDTH = 14
 const peakDrop = (distance: number) => (MAX_DB - MIN_DB) * (Math.abs(distance) / PEAK_WIDTH) ** 0.7
 
+/** Tramo que se ve del pulso, en segundos desde su pico. */
+const PULSE_FROM = -0.01
+const PULSE_TO = 0.01
+
 /** Convierte dB en el exponente natural de su potencia. */
 const DB_TO_LOG = Math.LN10 / 10
 
@@ -26,6 +30,8 @@ export interface Scene {
   range: [number, number] | null
   /** Pasos del barrido escalonado: se dibuja en barras de 1/3 de octava. */
   steps: number[] | null
+  /** Dibuja la forma de onda en vez del espectro. */
+  pulse: boolean
 }
 
 interface Plot {
@@ -43,8 +49,9 @@ interface Look {
   trace: string
   mark: string
   fill: CanvasGradient
-  /** Rejilla y etiquetas ya dibujadas. */
+  /** Rejillas y etiquetas ya dibujadas. */
   grid: HTMLCanvasElement
+  pulseGrid: HTMLCanvasElement
 }
 
 /** Reparto de los bins de la FFT entre las columnas de la gráfica. */
@@ -65,6 +72,8 @@ export class SpectrumView {
   private ratio = 1
   private look: Look | null = null
   private columns: Columns | null = null
+  /** Último pulso visto: se mantiene en pantalla hasta el siguiente. */
+  private captured: Float32Array | null = null
 
   constructor(canvas: HTMLCanvasElement, onResize: () => void) {
     this.canvas = canvas
@@ -102,18 +111,21 @@ export class SpectrumView {
     const fill = this.ctx.createLinearGradient(0, plot.top, 0, plot.top + plot.height)
     fill.addColorStop(0, color('--fill-top'))
     fill.addColorStop(1, color('--fill-bottom'))
-    const grid = document.createElement('canvas')
-    grid.width = this.canvas.width
-    grid.height = this.canvas.height
-    if (plot.width > 0 && plot.height > 0) {
-      const ctx = grid.getContext('2d')!
-      ctx.scale(this.ratio, this.ratio)
-      drawGrid(ctx, plot, color('--grid'), color('--grid-minor'), color('--muted'), style.fontFamily)
+    const layer = (paint: typeof drawGrid) => {
+      const grid = document.createElement('canvas')
+      grid.width = this.canvas.width
+      grid.height = this.canvas.height
+      if (plot.width > 0 && plot.height > 0) {
+        const ctx = grid.getContext('2d')!
+        ctx.scale(this.ratio, this.ratio)
+        paint(ctx, plot, color('--grid'), color('--grid-minor'), color('--muted'), style.fontFamily)
+      }
+      return grid
     }
-    return { plot, muted: color('--muted'), text: color('--text'), trace: color('--trace'), mark: color('--mark'), fill, grid }
+    return { plot, muted: color('--muted'), text: color('--text'), trace: color('--trace'), mark: color('--mark'), fill, grid: layer(drawGrid), pulseGrid: layer(drawPulseGrid) }
   }
 
-  draw({ analyser, marker, range, steps }: Scene): void {
+  draw({ analyser, marker, range, steps, pulse }: Scene): void {
     const { ctx, ratio } = this
     const look = (this.look ??= this.prepare())
     const { plot } = look
@@ -122,9 +134,15 @@ export class SpectrumView {
     const y = (db: number) => yAt(plot, db)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
-    ctx.drawImage(look.grid, 0, 0)
+    ctx.drawImage(pulse ? look.pulseGrid : look.grid, 0, 0)
     // Se dibuja en píxeles CSS; la escala da la nitidez.
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+
+    if (!analyser || !pulse) this.captured = null
+    if (pulse) {
+      if (analyser) this.drawPulse(analyser, look)
+      return
+    }
 
     if (range && !steps) {
       // Fuera del recorrido del barrido, la pantalla se atenúa.
@@ -172,6 +190,37 @@ export class SpectrumView {
       ctx.lineTo(at, plot.top - 2)
       ctx.fill()
     }
+  }
+
+  /** Último pulso medido en la salida, a escala de su pico. */
+  private drawPulse(analyser: AnalyserNode, { plot, trace, fill }: Look): void {
+    const { ctx } = this
+    if (this.samples.length !== analyser.fftSize) this.samples = new Float32Array(analyser.fftSize)
+    const { samples } = this
+    analyser.getFloatTimeDomainData(samples)
+    let peak = 0
+    for (let i = 1; i < samples.length; i++) if (Math.abs(samples[i]) > Math.abs(samples[peak])) peak = i
+    const before = Math.round(-PULSE_FROM * analyser.context.sampleRate)
+    const after = Math.round(PULSE_TO * analyser.context.sampleRate)
+    // Solo cuando ha entrado entero.
+    if (Math.abs(samples[peak]) > 1e-5 && peak >= before && peak + after < samples.length) {
+      const top = Math.abs(samples[peak])
+      this.captured = samples.slice(peak - before, peak + after + 1).map((value) => value / top)
+    }
+    const { captured } = this
+    if (!captured) return
+    const zero = pulseY(plot, 0)
+    const line = new Path2D()
+    captured.forEach((value, i) => line.lineTo(plot.left + (i / (captured.length - 1)) * plot.width, pulseY(plot, value)))
+    const shape = new Path2D(line)
+    shape.lineTo(plot.left + plot.width, zero)
+    shape.lineTo(plot.left, zero)
+    ctx.fillStyle = fill
+    ctx.fill(shape)
+    ctx.strokeStyle = trace
+    ctx.lineWidth = 1.5
+    ctx.lineJoin = 'round'
+    ctx.stroke(line)
   }
 
   /** Nivel eficaz de lo que sale, en dBFS de un seno. */
@@ -249,6 +298,34 @@ function xAt(plot: Plot, hz: number): number {
 
 function yAt(plot: Plot, db: number): number {
   return plot.top + ((MAX_DB - Math.min(MAX_DB, Math.max(MIN_DB, db))) / (MAX_DB - MIN_DB)) * plot.height
+}
+
+/** De −1 a +1, dejando aire arriba y abajo. */
+function pulseY(plot: Plot, value: number): number {
+  return plot.top + (0.5 - value * 0.42) * plot.height
+}
+
+function drawPulseGrid(ctx: CanvasRenderingContext2D, plot: Plot, major: string, minor: string, text: string, font: string): void {
+  ctx.font = `12px ${font}`
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'center'
+  for (let ms = PULSE_FROM * 1000; ms <= PULSE_TO * 1000; ms++) {
+    const x = plot.left + ((ms / 1000 - PULSE_FROM) / (PULSE_TO - PULSE_FROM)) * plot.width
+    const labelled = ms % 5 === 0
+    ctx.fillStyle = labelled ? major : minor
+    ctx.fillRect(Math.round(x), plot.top, 1, plot.height)
+    if (!labelled) continue
+    ctx.fillStyle = text
+    ctx.fillText(`${String(ms).replace('-', '−')}${ms === 0 ? ' ms' : ''}`, Math.min(x, plot.left + plot.width + 2), plot.top + plot.height + 14)
+  }
+  ctx.textAlign = 'right'
+  for (const [value, label] of [[1, '+1'], [0, '0'], [-1, '−1']] as const) {
+    const y = pulseY(plot, value)
+    ctx.fillStyle = major
+    ctx.fillRect(plot.left, Math.round(y), plot.width, 1)
+    ctx.fillStyle = text
+    ctx.fillText(label, plot.left - 6, y)
+  }
 }
 
 function drawGrid(ctx: CanvasRenderingContext2D, plot: Plot, major: string, minor: string, text: string, font: string): void {

@@ -1,28 +1,9 @@
-import { type SweepShape, sweepSteps } from '../frequency'
+import type { Settings } from '../settings'
+import { CHANNEL_GAINS, SAMPLE_RATE, toGenerator } from './message'
 import processorUrl from './processor.js?worker&url'
 
-export type Signal = 'white' | 'pink' | 'tone' | 'sweep'
-
-export interface Settings {
-  signal: Signal
-  /** Nivel en dBFS: un seno de amplitud máxima es 0. */
-  db: number
-  hz: number
-  shape: SweepShape
-  /** Descendente: de `to` a `from`. */
-  down: boolean
-  /** Extremos del barrido; `from` es siempre el más grave. */
-  from: number
-  to: number
-  seconds: number
-  repeat: boolean
-}
-
-/** Lo más alto que puede sonar cada señal sin recortar: los picos del ruido superan su valor eficaz. */
-export const MAX_LEVEL: Record<Signal, number> = { white: -2, pink: -12, tone: 0, sweep: 0 }
-
-/** Fija, para que 20 kHz quepa siempre y el filtro del ruido rosa sea exacto. El navegador convierte a la de la salida. */
-const SAMPLE_RATE = 48000
+/** Constante de tiempo al encender o apagar un canal, en segundos: evita chasquidos. */
+const CHANNEL_FADE = 0.005
 /** Lo que tarda en apagarse el sonido antes de suspender el audio, en ms. */
 const FADE_OUT = 200
 
@@ -31,6 +12,8 @@ export class Engine {
   analyser: AnalyserNode | null = null
   private context: AudioContext | null = null
   private node: AudioWorkletNode | null = null
+  /** Izquierdo y derecho. */
+  private outputs: GainNode[] = []
   private suspendTimer = 0
   private settings: Settings
   private readonly onProgress: (progress: number) => void
@@ -80,7 +63,15 @@ export class Engine {
       else this.interrupt()
     }
     const analyser = new AnalyserNode(context, { fftSize: 8192, smoothingTimeConstant: 0.92 })
-    node.connect(analyser).connect(context.destination)
+    node.connect(analyser)
+    // El analizador va antes del reparto: el nivel que muestra no depende de los canales elegidos.
+    const merger = new ChannelMergerNode(context, { numberOfInputs: 2 })
+    this.outputs = CHANNEL_GAINS[this.settings.channel].map((gain, side) => {
+      const output = new GainNode(context, { gain })
+      analyser.connect(output).connect(merger, 0, side)
+      return output
+    })
+    merger.connect(context.destination)
     context.addEventListener('statechange', () => {
       if (this.playing && context.state !== 'running') this.interrupt()
     })
@@ -94,7 +85,12 @@ export class Engine {
   }
 
   private send(): void {
-    const { db, ...rest } = this.settings
-    this.node?.port.postMessage({ ...rest, steps: sweepSteps(rest.from, rest.to), gain: 10 ** (db / 20), playing: this.playing })
+    if (!this.node || !this.analyser) return
+    const message = toGenerator(this.settings, this.playing)
+    // Una banda estrecha pide más detalle en graves, y con ruido no importa que tarde más en actualizarse.
+    const size = message.band ? 32768 : 8192
+    if (this.analyser.fftSize !== size) this.analyser.fftSize = size
+    CHANNEL_GAINS[this.settings.channel].forEach((gain, side) => this.outputs[side].gain.setTargetAtTime(gain, 0, CHANNEL_FADE))
+    this.node.port.postMessage(message)
   }
 }
