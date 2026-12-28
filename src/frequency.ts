@@ -35,6 +35,12 @@ export function nextBand(hz: number, direction: 1 | -1): number {
     : (BANDS.findLast((band) => band < hz) ?? MIN_HZ)
 }
 
+/** Límites de la banda de 1/3 de octava que contiene una frecuencia, con centros exactos en base 10. */
+export function bandEdges(hz: number): [number, number] {
+  const band = Math.round(10 * Math.log10(hz))
+  return [10 ** ((band - 0.5) / 10), 10 ** ((band + 0.5) / 10)]
+}
+
 /** Pasos del barrido escalonado: los dos extremos y las bandas de 1/3 de octava que hay entre ellos. */
 export function sweepSteps(from: number, to: number): number[] {
   return from === to ? [from] : [from, ...BANDS.filter((band) => band > from && band < to), to]

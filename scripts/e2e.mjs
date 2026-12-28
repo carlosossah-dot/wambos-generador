@@ -222,7 +222,23 @@ const scenarios = {
         }
       }
     }
+    // La barra ocupa la banda que suena. Se repite si cambia de paso mientras se mira.
+    let bar
+    let hz
+    do {
+      hz = await readout()
+      bar = await drawnPeak(page)
+    } while (hz !== await readout())
+    near(bar.hz / hz, 1, 0.06, `centro de la barra de ${hz} Hz`)
+    const band = (await page.locator('#plot').evaluate((canvas) => canvas.clientWidth - 56)) / 30
+    near(bar.width, band, 3, 'ancho de la barra')
     await shot('escalonado')
+    await page.fill('#from', '20')
+    await page.press('#from', 'Enter')
+    await page.fill('#to', '20000')
+    await page.press('#to', 'Enter')
+    await sounding(0.3)
+    await shot('escalonado-completo')
     await page.reload()
     assert.deepEqual([await page.inputValue('#shape'), await page.inputValue('#direction')], ['steps', 'down'])
     // Lo guardado por la versión anterior: descendente era «desde» mayor que «hasta».

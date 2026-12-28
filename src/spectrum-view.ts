@@ -1,4 +1,4 @@
-import { MAX_HZ, MIN_HZ, hzToUnit, unitToHz } from './frequency'
+import { MAX_HZ, MIN_HZ, bandEdges, clampHz, hzToUnit, unitToHz } from './frequency'
 
 const MIN_DB = -120
 const MAX_DB = 0
@@ -21,6 +21,8 @@ export interface Scene {
   /** Frecuencia que suena o que va a sonar; null con ruido. */
   marker: number | null
   range: [number, number] | null
+  /** Pasos del barrido escalonado: se dibuja en barras de 1/3 de octava. */
+  steps: number[] | null
 }
 
 /** Curva del espectro de lo que sale del generador, con el eje de frecuencia logarítmico. */
@@ -49,7 +51,7 @@ export class SpectrumView {
     return unitToHz(Math.min(1, Math.max(0, unit)))
   }
 
-  draw({ analyser, marker, range }: Scene): void {
+  draw({ analyser, marker, range, steps }: Scene): void {
     const { ctx, ratio } = this
     const style = getComputedStyle(this.canvas)
     const color = (name: string) => style.getPropertyValue(name).trim()
@@ -65,7 +67,7 @@ export class SpectrumView {
 
     this.drawGrid(plot, x, y, color('--grid'), color('--grid-minor'), color('--muted'), style.fontFamily)
 
-    if (range) {
+    if (range && !steps) {
       // Fuera del recorrido del barrido, la pantalla se atenúa.
       const low = x(Math.min(...range))
       const high = x(Math.max(...range))
@@ -76,7 +78,19 @@ export class SpectrumView {
       ctx.globalAlpha = 1
     }
 
-    if (analyser) {
+    if (steps && marker !== null) {
+      const bar = (hz: number, top: number) => {
+        const [low, high] = bandEdges(hz).map((edge) => Math.round(x(clampHz(edge))))
+        ctx.fillRect(low + 1, top, Math.max(1, high - low - 1), plot.top + plot.height - top)
+      }
+      // Hueco de cada banda del recorrido; dos pasos pueden caer en la misma.
+      ctx.globalAlpha = 0.1
+      ctx.fillStyle = color('--text')
+      for (const hz of new Map(steps.map((step) => [bandEdges(step)[0], step])).values()) bar(hz, plot.top)
+      ctx.globalAlpha = 1
+      ctx.fillStyle = color('--trace')
+      if (analyser) bar(marker, y(this.level(analyser, marker)))
+    } else if (analyser) {
       const line = marker === null ? this.noise(analyser, plot, y) : this.peak(analyser, marker, x(marker), plot, y)
       const shape = new Path2D(line)
       shape.lineTo(plot.left + plot.width, plot.top + plot.height)
@@ -95,7 +109,7 @@ export class SpectrumView {
     if (marker !== null) {
       const at = x(marker)
       ctx.fillStyle = color('--mark')
-      ctx.fillRect(at - 0.5, plot.top - 4, 1, plot.height + 4)
+      if (!steps) ctx.fillRect(at - 0.5, plot.top - 4, 1, plot.height + 4)
       ctx.beginPath()
       ctx.moveTo(at - 7, 6)
       ctx.lineTo(at + 7, 6)
@@ -104,12 +118,8 @@ export class SpectrumView {
     }
   }
 
-  /**
-   * Pico de un tono o un barrido. La FFT tiene un punto cada 5,9 Hz: en graves saldría
-   * ancho, desplazado y con retraso. La frecuencia exacta ya se sabe, así que solo se
-   * mide el nivel de la salida; el ancho del pico es fijo y no indica nada.
-   */
-  private peak(analyser: AnalyserNode, hz: number, center: number, plot: { left: number; width: number }, y: (db: number) => number): Path2D {
+  /** Nivel eficaz de lo que sale, en dBFS de un seno. */
+  private level(analyser: AnalyserNode, hz: number): number {
     if (this.samples.length !== analyser.fftSize) this.samples = new Float32Array(analyser.fftSize)
     const { samples } = this
     analyser.getFloatTimeDomainData(samples)
@@ -118,7 +128,16 @@ export class SpectrumView {
     const count = Math.round(Math.floor(samples.length / cycle) * cycle)
     let power = 0
     for (let i = samples.length - count; i < samples.length; i++) power += samples[i] * samples[i]
-    const level = 10 * Math.log10((2 * power) / count)
+    return 10 * Math.log10((2 * power) / count)
+  }
+
+  /**
+   * Pico de un tono o un barrido. La FFT tiene un punto cada 5,9 Hz: en graves saldría
+   * ancho, desplazado y con retraso. La frecuencia exacta ya se sabe, así que solo se
+   * mide el nivel de la salida; el ancho del pico es fijo y no indica nada.
+   */
+  private peak(analyser: AnalyserNode, hz: number, center: number, plot: { left: number; width: number }, y: (db: number) => number): Path2D {
+    const level = this.level(analyser, hz)
     const right = plot.left + plot.width
     const path = new Path2D()
     path.moveTo(plot.left, y(center - plot.left < PEAK_WIDTH ? level - peakDrop(center - plot.left) : MIN_DB))

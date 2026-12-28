@@ -8,7 +8,7 @@ Generador de señales de audio para el navegador, con la estética de [Wambos RT
 - **Barrido:** seno entre dos frecuencias, ascendente o descendente, de 1 a 60 s, una vez o repetido.
   - *Logarítmico:* tarda lo mismo en cada octava.
   - *Lineal:* tarda lo mismo en cada hercio.
-  - *Escalonado:* se detiene en cada banda de 1/3 de octava; la duración total se reparte entre los pasos.
+  - *Escalonado:* se detiene en cada banda de 1/3 de octava; la duración total se reparte entre los pasos. La gráfica pasa a barras, una por banda.
 
 App: https://carlosossah-dot.github.io/wambos-generador/
 

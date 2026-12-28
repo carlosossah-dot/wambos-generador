@@ -123,6 +123,7 @@ function draw(): void {
     analyser: engine.playing ? engine.analyser : null,
     marker: noise ? null : hz,
     range: signal === 'sweep' ? [settings.from, settings.to] : null,
+    steps: signal === 'sweep' && settings.shape === 'steps' ? sweepSteps(settings.from, settings.to) : null,
   })
 }
 

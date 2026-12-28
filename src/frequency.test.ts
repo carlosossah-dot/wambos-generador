@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { hzToUnit, nextBand, parseHz, roundHz, sweepSteps, unitToHz } from './frequency'
+import { BANDS, bandEdges, hzToUnit, nextBand, parseHz, roundHz, sweepSteps, unitToHz } from './frequency'
 
 it.each([
   ['1000', 1000], ['31,5', 31.5], ['31.5', 31.5], ['1.000', 1000], ['12.500,5 Hz', 12500.5],
@@ -27,4 +27,12 @@ it('los pasos incluyen los extremos y las bandas intermedias', () => {
   expect(sweepSteps(20, 20000)).toHaveLength(31)
   expect(sweepSteps(90, 200)).toEqual([90, 100, 125, 160, 200])
   expect(sweepSteps(440, 440)).toEqual([440])
+})
+
+it('cada banda contiene su centro y empieza donde acaba la anterior', () => {
+  BANDS.forEach((band, i) => {
+    const [low, high] = bandEdges(band)
+    expect(low < band && band < high).toBe(true)
+    if (i > 0) expect(bandEdges(BANDS[i - 1])[1]).toBeCloseTo(low, 6)
+  })
 })
