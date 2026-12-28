@@ -1,11 +1,13 @@
-import { Engine, MAX_LEVEL, type Settings, type Signal, type SweepShape } from './audio/engine'
-import { sweepHz } from './audio/generator.js'
-import { MAX_HZ, MIN_HZ, clampHz, hzToUnit, nextBand, parseHz, roundHz, sweepSteps, unitToHz } from './frequency'
+import { Engine, MAX_LEVEL, type Settings, type Signal } from './audio/engine'
+import { MAX_HZ, MIN_HZ, type SweepShape, clampHz, hzToUnit, nextBand, parseHz, roundHz, sweepHz, sweepSteps, unitToHz } from './frequency'
 import { formatDate, formatDb, formatField, formatHz, formatSeconds, setText } from './format'
 import { setupPwa } from './pwa'
+import { setupSplash } from './splash'
 import { SpectrumView } from './spectrum-view'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+
+setupSplash($('splash'))
 
 const NAMES: Record<Signal, string> = { white: 'Ruido blanco', pink: 'Ruido rosa', tone: 'Tono puro', sweep: 'Barrido' }
 
@@ -25,6 +27,8 @@ const settings: Settings = { signal: 'pink', db: -30, hz: 1000, shape: 'log', do
 restore()
 
 let progress = 0
+/** Pasos del barrido escalonado con los extremos actuales. */
+let steps = sweepSteps(settings.from, settings.to)
 const engine = new Engine(settings, (value) => (progress = value), () => {
   progress = 0
   refresh()
@@ -58,6 +62,7 @@ function restore(): void {
 function change(next: Partial<Settings>): void {
   Object.assign(settings, next)
   settings.db = Math.min(settings.db, MAX_LEVEL[settings.signal])
+  steps = sweepSteps(settings.from, settings.to)
   engine.update(settings)
   try {
     localStorage.setItem('generator', JSON.stringify(settings))
@@ -68,7 +73,7 @@ function change(next: Partial<Settings>): void {
 }
 
 function currentHz(): number {
-  return settings.signal === 'sweep' ? sweepHz({ ...settings, steps: sweepSteps(settings.from, settings.to) }, progress) : settings.hz
+  return settings.signal === 'sweep' ? sweepHz({ ...settings, steps }, progress) : settings.hz
 }
 
 function refresh(): void {
@@ -111,7 +116,6 @@ function draw(): void {
   setText($('main-label'), noise ? 'Señal' : signal === 'tone' ? 'Frecuencia del tono' : 'Frecuencia del barrido')
   setText($('main-value'), noise ? NAMES[signal] : formatHz(hz))
   if (settings.shape === 'steps') {
-    const steps = sweepSteps(settings.from, settings.to)
     const step = steps.indexOf(hz) + 1
     setText($('elapsed-label'), 'Paso')
     setText($('elapsed'), `${settings.down ? steps.length + 1 - step : step} de ${steps.length}`)
@@ -123,14 +127,22 @@ function draw(): void {
     analyser: engine.playing ? engine.analyser : null,
     marker: noise ? null : hz,
     range: signal === 'sweep' ? [settings.from, settings.to] : null,
-    steps: signal === 'sweep' && settings.shape === 'steps' ? sweepSteps(settings.from, settings.to) : null,
+    steps: signal === 'sweep' && settings.shape === 'steps' ? steps : null,
   })
 }
 
-function animate(): void {
+/** Tiempo mínimo entre dibujos, en ms: en pantallas de 120 o 144 Hz se dibuja uno de cada dos fotogramas. */
+const FRAME = 11
+let drawnAt = 0
+let frame = 0
+
+function animate(time: number): void {
   if (!engine.playing) return
-  draw()
-  requestAnimationFrame(animate)
+  if (time - drawnAt >= FRAME) {
+    drawnAt = time
+    draw()
+  }
+  frame = requestAnimationFrame(animate)
 }
 
 play.addEventListener('click', async () => {
@@ -144,7 +156,9 @@ play.addEventListener('click', async () => {
   try {
     await engine.start()
     refresh()
-    requestAnimationFrame(animate)
+    // Al parar y reiniciar deprisa puede quedar uno pendiente.
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(animate)
   } catch (error) {
     console.error(error)
     refresh()
@@ -205,6 +219,7 @@ function applyTheme(): void {
   document
     .querySelector('meta[name="theme-color"]')!
     .setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())
+  view.refresh()
   draw()
 }
 try {
@@ -226,7 +241,10 @@ dark.addEventListener('change', applyTheme)
 refresh()
 applyTheme()
 // El texto de la gráfica se rehace cuando llega la letra.
-void document.fonts.load('12px B612').then(draw)
+void document.fonts.load('12px B612').then(() => {
+  view.refresh()
+  draw()
+})
 
 setText($('version'), `Versión del ${formatDate(__BUILD_TIME__)}.`)
 setupPwa({

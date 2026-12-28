@@ -55,3 +55,24 @@ export function parseHz(text: string): number | null {
   const value = Number(digits.replace(',', '.')) * (match[2] ? 1000 : 1)
   return Number.isFinite(value) ? value : null
 }
+
+export type SweepShape = 'log' | 'linear' | 'steps'
+
+interface Sweep {
+  shape: SweepShape
+  down: boolean
+  from: number
+  to: number
+  steps: number[]
+}
+
+/**
+ * Frecuencia de un barrido según su avance, de 0 a 1. Logarítmico: el mismo tiempo en cada
+ * octava; lineal: el mismo en cada hercio; escalonado: el mismo en cada paso de `steps`.
+ */
+export function sweepHz({ shape, down, from, to, steps }: Sweep, progress: number): number {
+  const position = down ? 1 - progress : progress
+  if (shape === 'steps') return steps[Math.min(steps.length - 1, Math.floor(position * steps.length))]
+  if (shape === 'linear') return from + (to - from) * position
+  return from * (to / from) ** position
+}

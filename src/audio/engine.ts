@@ -1,7 +1,7 @@
-import { sweepSteps } from '../frequency'
+import { type SweepShape, sweepSteps } from '../frequency'
+import processorUrl from './processor.js?worker&url'
 
 export type Signal = 'white' | 'pink' | 'tone' | 'sweep'
-export type SweepShape = 'log' | 'linear' | 'steps'
 
 export interface Settings {
   signal: Signal
@@ -57,7 +57,7 @@ export class Engine {
     // Dentro del clic: después de una espera, Safari ya no lo permitiría.
     const resumed = context.resume()
     if (!this.node) {
-      await context.audioWorklet.addModule(new URL('./generator.js', import.meta.url))
+      await context.audioWorklet.addModule(processorUrl)
       this.connect(context)
     }
     await resumed

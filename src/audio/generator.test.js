@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Generator, PinkFilter, sweepHz } from './generator.js'
+import { sweepHz } from '../frequency'
+import { Generator, PinkFilter } from './generator.js'
 
 const RATE = 48000
 const base = { signal: 'tone', gain: 0.25, hz: 1000, shape: 'log', down: false, from: 20, to: 20000, steps: [20, 200, 2000, 20000], seconds: 1, repeat: false, playing: true }

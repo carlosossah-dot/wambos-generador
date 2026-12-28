@@ -41,6 +41,10 @@ Cada cambio en `main` se publica solo en GitHub Pages si pasan las pruebas.
 - Para no recortar, el ruido blanco llega a −2 dBFS y el rosa a −12 dBFS. Al pasar a ellos, un nivel mayor se reduce.
 - El audio se genera a 48 kHz en un AudioWorklet (`src/audio/generator.js`), sin bucles. Los cambios llevan un fundido breve para evitar chasquidos.
 
+## Letra
+
+B612 va recortada a los caracteres del español y los signos que usa la app (`src/fonts`). Si un texto nuevo necesita otro carácter, hay que rehacerla con `pyftsubset` (fonttools) a partir de la [original](https://github.com/polarsys/b612).
+
 ## Icono
 
 `design/icono.svg` es el original; los PNG de `public/` salen de él. `favicon.svg` lleva solo el símbolo.

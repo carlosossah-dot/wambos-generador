@@ -80,7 +80,7 @@ async function serveDist() {
     const file = path === '/' ? '/index.html' : path
     try {
       let body = await readFile(`dist${file}`)
-      if (file === '/sw.js') body = String(body).replace(/(VERSION = '\w+)/, `$1${version}`)
+      if (file === '/sw.js') body = String(body).replace(/[0-9a-f]{12}/, (hash) => hash + version)
       response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'text/plain' }).end(body)
     } catch {
       response.writeHead(404).end()
@@ -247,6 +247,40 @@ const scenarios = {
     assert.deepEqual([await page.inputValue('#from'), await page.inputValue('#to'), await page.inputValue('#direction')], ['100', '800', 'down'])
   },
 
+  async inicio(page, shot) {
+    const splash = page.locator('#splash')
+    // Se para la animación en varios momentos: no depende de lo que tarde la prueba.
+    const at = (ms) => splash.evaluate((element, ms) => {
+      for (const animation of element.getAnimations({ subtree: true })) {
+        animation.pause()
+        animation.currentTime = ms
+      }
+      return [element, element.firstElementChild].map((node) => Number(getComputedStyle(node).opacity))
+    }, ms)
+    assert.deepEqual(await at(0), [1, 0])
+    const [, entering] = await at(250)
+    assert.ok(entering > 0.2 && entering < 0.95, `entrada: ${entering}`)
+    assert.deepEqual(await at(1250), [1, 1])
+    await shot('inicio')
+    const [leaving] = await at(2250)
+    assert.ok(leaving > 0.2 && leaving < 0.95, `salida: ${leaving}`)
+    await splash.evaluate((element) => element.getAnimations({ subtree: true }).forEach((animation) => animation.play()))
+    await splash.waitFor({ state: 'detached' })
+    await page.reload()
+    assert.equal(await splash.count(), 0, 'no se repite al recargar')
+    // Al abrirla de nuevo sale otra vez, y un toque la adelanta al desvanecimiento.
+    await page.evaluate(() => sessionStorage.clear())
+    await page.reload()
+    const time = await splash.evaluate((element) => {
+      element.dispatchEvent(new PointerEvent('pointerdown'))
+      return element.getAnimations()[0].currentTime
+    })
+    assert.ok(time >= 2000, `un toque debe adelantar el final: ${time}`)
+    await splash.waitFor({ state: 'detached' })
+    await page.click('#play')
+    await playing(page, 'Detener')
+  },
+
   async instalacion(page, shot) {
     const own = await serveDist()
     await page.goto(own.url)
@@ -289,6 +323,7 @@ async function run(name, size) {
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
   await page.addInitScript(spy)
+  if (name !== 'inicio') await page.addInitScript(() => sessionStorage.setItem('splash-generador', 'seen'))
   await page.goto(server.resolvedUrls.local[0])
   await scenarios[name](page, (what) => (shots ? page.screenshot({ path: `${shots}/${size}-${what}.png` }) : null))
   // Franja opaca que evita el desenfoque de iOS: solo en pantallas táctiles, a todo el ancho y sin tapar el logo.

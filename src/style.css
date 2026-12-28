@@ -46,14 +46,14 @@
   font-family: B612;
   font-weight: 400;
   font-display: swap;
-  src: url('./fonts/b612-latin-400-normal.woff2') format('woff2');
+  src: url('./fonts/b612-400.woff2') format('woff2');
 }
 
 @font-face {
   font-family: B612;
   font-weight: 700;
   font-display: swap;
-  src: url('./fonts/b612-latin-700-normal.woff2') format('woff2');
+  src: url('./fonts/b612-700.woff2') format('woff2');
 }
 
 * {
@@ -103,6 +103,39 @@ header {
 .logo {
   height: 34px;
   margin-right: -6px;
+}
+
+/* 2,5 s en total: 0,5 s de entrada, 1,5 s visible y 0,5 s de salida (ver splash.ts). */
+#splash {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  animation: fade-out 0.5s 2s ease-in forwards;
+}
+
+#splash svg {
+  width: min(60vw, 45vh, 300px);
+  animation: fade-in 0.5s ease-out both;
+}
+
+[data-splash='seen'] #splash {
+  display: none;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
 }
 
 h1 {
