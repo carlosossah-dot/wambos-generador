@@ -1,5 +1,6 @@
-import { Engine, MAX_LEVEL, type Settings, type Signal } from './audio/engine'
-import { MAX_HZ, MIN_HZ, clampHz, hzToUnit, nextBand, parseHz, roundHz, unitToHz } from './frequency'
+import { Engine, MAX_LEVEL, type Settings, type Signal, type SweepShape } from './audio/engine'
+import { sweepHz } from './audio/generator.js'
+import { MAX_HZ, MIN_HZ, clampHz, hzToUnit, nextBand, parseHz, roundHz, sweepSteps, unitToHz } from './frequency'
 import { formatDate, formatDb, formatField, formatHz, formatSeconds, setText } from './format'
 import { setupPwa } from './pwa'
 import { SpectrumView } from './spectrum-view'
@@ -7,20 +8,20 @@ import { SpectrumView } from './spectrum-view'
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
 const NAMES: Record<Signal, string> = { white: 'Ruido blanco', pink: 'Ruido rosa', tone: 'Tono puro', sweep: 'Barrido' }
-/** Suavizado de la curva: mucho con ruido, poco cuando la señal se mueve. */
-const SMOOTHING: Record<Signal, number> = { white: 0.92, pink: 0.92, tone: 0.6, sweep: 0.3 }
 
 const play = $<HTMLButtonElement>('play')
 const status = $('status')
 const level = $<HTMLInputElement>('level')
 const hzSlider = $<HTMLInputElement>('hz-slider')
+const shape = $<HTMLSelectElement>('shape')
+const direction = $<HTMLSelectElement>('direction')
 const seconds = $<HTMLSelectElement>('seconds')
 const repeat = $<HTMLInputElement>('repeat')
 const theme = $<HTMLSelectElement>('theme')
 const canvas = $<HTMLCanvasElement>('plot')
 const signals = [...document.querySelectorAll<HTMLInputElement>('input[name=signal]')]
 
-const settings: Settings = { signal: 'pink', db: -30, hz: 1000, from: MIN_HZ, to: MAX_HZ, seconds: 10, repeat: true }
+const settings: Settings = { signal: 'pink', db: -30, hz: 1000, shape: 'log', down: false, from: MIN_HZ, to: MAX_HZ, seconds: 10, repeat: true }
 restore()
 
 let progress = 0
@@ -39,6 +40,13 @@ function restore(): void {
     if (Object.hasOwn(NAMES, saved.signal)) settings.signal = saved.signal
     if (inRange(saved.db, Number(level.min), MAX_LEVEL[settings.signal])) settings.db = saved.db
     for (const key of ['hz', 'from', 'to'] as const) if (inRange(saved[key], MIN_HZ, MAX_HZ)) settings[key] = saved[key]
+    if ([...shape.options].some((option) => option.value === saved.shape)) settings.shape = saved.shape
+    if (typeof saved.down === 'boolean') settings.down = saved.down
+    // Antes, un barrido descendente se guardaba con los extremos al revés.
+    if (settings.from > settings.to) {
+      [settings.from, settings.to] = [settings.to, settings.from]
+      settings.down = true
+    }
     if ([...seconds.options].some((option) => Number(option.value) === saved.seconds)) settings.seconds = saved.seconds
     if (typeof saved.repeat === 'boolean') settings.repeat = saved.repeat
   } catch {
@@ -60,7 +68,7 @@ function change(next: Partial<Settings>): void {
 }
 
 function currentHz(): number {
-  return settings.signal === 'sweep' ? settings.from * (settings.to / settings.from) ** progress : settings.hz
+  return settings.signal === 'sweep' ? sweepHz({ ...settings, steps: sweepSteps(settings.from, settings.to) }, progress) : settings.hz
 }
 
 function refresh(): void {
@@ -84,6 +92,8 @@ function refresh(): void {
   $<HTMLInputElement>('to').value = formatField(to)
   $<HTMLButtonElement>('band-down').disabled = hz <= MIN_HZ
   $<HTMLButtonElement>('band-up').disabled = hz >= MAX_HZ
+  shape.value = settings.shape
+  direction.value = settings.down ? 'down' : 'up'
   seconds.value = String(settings.seconds)
   repeat.checked = settings.repeat
 
@@ -100,12 +110,17 @@ function draw(): void {
   const hz = currentHz()
   setText($('main-label'), noise ? 'Señal' : signal === 'tone' ? 'Frecuencia del tono' : 'Frecuencia del barrido')
   setText($('main-value'), noise ? NAMES[signal] : formatHz(hz))
-  setText($('elapsed'), `${formatSeconds(progress * settings.seconds)} de ${settings.seconds}\u00a0s`)
-  const { analyser } = engine
-  if (analyser) analyser.smoothingTimeConstant = SMOOTHING[signal]
+  if (settings.shape === 'steps') {
+    const steps = sweepSteps(settings.from, settings.to)
+    const step = steps.indexOf(hz) + 1
+    setText($('elapsed-label'), 'Paso')
+    setText($('elapsed'), `${settings.down ? steps.length + 1 - step : step} de ${steps.length}`)
+  } else {
+    setText($('elapsed-label'), 'Avance')
+    setText($('elapsed'), `${formatSeconds(progress * settings.seconds)} de ${settings.seconds}\u00a0s`)
+  }
   view.draw({
-    analyser: engine.playing ? analyser : null,
-    noise,
+    analyser: engine.playing ? engine.analyser : null,
     marker: noise ? null : hz,
     range: signal === 'sweep' ? [settings.from, settings.to] : null,
   })
@@ -148,6 +163,14 @@ level.addEventListener('input', () => change({ db: Number(level.value) }))
 hzSlider.addEventListener('input', () => change({ hz: roundHz(unitToHz(Number(hzSlider.value) / 1000)) }))
 $('band-down').addEventListener('click', () => change({ hz: nextBand(settings.hz, -1) }))
 $('band-up').addEventListener('click', () => change({ hz: nextBand(settings.hz, 1) }))
+shape.addEventListener('change', () => {
+  progress = 0
+  change({ shape: shape.value as SweepShape })
+})
+direction.addEventListener('change', () => {
+  progress = 0
+  change({ down: direction.value === 'down' })
+})
 seconds.addEventListener('change', () => change({ seconds: Number(seconds.value) }))
 repeat.addEventListener('change', () => change({ repeat: repeat.checked }))
 
@@ -157,7 +180,9 @@ for (const key of ['hz', 'from', 'to'] as const) {
   // Entrar también dispara «change». Si no es un número, vuelve el valor anterior.
   field.addEventListener('change', () => {
     const hz = parseHz(field.value)
-    change(hz === null ? {} : { [key]: Number(clampHz(hz).toFixed(1)) })
+    const next = { ...settings, ...(hz === null ? {} : { [key]: Number(clampHz(hz).toFixed(1)) }) }
+    // Si la mínima supera a la máxima, se intercambian.
+    change({ hz: next.hz, from: Math.min(next.from, next.to), to: Math.max(next.from, next.to) })
   })
 }
 
@@ -175,6 +200,10 @@ canvas.addEventListener('pointermove', (event) => {
 const dark = matchMedia('(prefers-color-scheme: dark)')
 function applyTheme(): void {
   document.documentElement.dataset.theme = theme.value === 'auto' ? (dark.matches ? 'dark' : 'light') : theme.value
+  // En la app instalada, la barra del sistema toma este color.
+  document
+    .querySelector('meta[name="theme-color"]')!
+    .setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())
   draw()
 }
 try {

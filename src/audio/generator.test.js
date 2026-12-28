@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { Generator, PinkFilter } from './generator.js'
+import { Generator, PinkFilter, sweepHz } from './generator.js'
 
 const RATE = 48000
-const base = { signal: 'tone', gain: 0.25, hz: 1000, from: 20, to: 20000, seconds: 1, repeat: false, playing: true }
+const base = { signal: 'tone', gain: 0.25, hz: 1000, shape: 'log', down: false, from: 20, to: 20000, steps: [20, 200, 2000, 20000], seconds: 1, repeat: false, playing: true }
 
 function render(generator, seconds) {
   const out = new Float32Array(Math.round(seconds * RATE))
@@ -71,10 +71,36 @@ describe('barrido', () => {
     expect(generator.progress).toBeCloseTo(0.25, 2)
   })
 
-  it('puede ser descendente', () => {
-    const generator = start({ signal: 'sweep', from: 1000, to: 100 })
-    const first = crossings(render(generator, 0.3))
-    expect(crossings(render(generator, 0.3))).toBeLessThan(first)
+  it.each([
+    ['log', 0.5, Math.sqrt(20 * 20000)],
+    ['linear', 0.5, 10010],
+    ['steps', 0.3, 200],
+    ['steps', 0.7, 2000],
+  ])('%s: al %d del recorrido va por %d Hz, y al revés si baja', (shape, progress, hz) => {
+    const sweep = { ...base, shape }
+    expect(sweepHz(sweep, progress)).toBeCloseTo(hz, 6)
+    expect(sweepHz({ ...sweep, down: true }, 1 - progress)).toBeCloseTo(hz, 6)
+    expect([sweepHz(sweep, 0), sweepHz(sweep, 1)]).toEqual([20, 20000])
+    expect([sweepHz({ ...sweep, down: true }, 0), sweepHz({ ...sweep, down: true }, 1)]).toEqual([20000, 20])
+  })
+
+  it('el lineal suena a la frecuencia media del tramo', () => {
+    const half = crossings(render(start({ signal: 'sweep', shape: 'linear', from: 1000, to: 3000 }), 0.5))
+    expect(Math.abs(half - 750)).toBeLessThan(5) // de 1000 a 2000 Hz en medio segundo
+  })
+
+  it('el escalonado mantiene cada tono', () => {
+    const generator = start({ signal: 'sweep', shape: 'steps', steps: [100, 1000], down: true })
+    expect(Math.abs(crossings(render(generator, 0.49)) - 490)).toBeLessThan(3)
+    render(generator, 0.02)
+    expect(Math.abs(crossings(render(generator, 0.4)) - 40)).toBeLessThan(3)
+  })
+
+  it('empieza de nuevo al cambiar de tipo o de dirección', () => {
+    const generator = start({ signal: 'sweep' })
+    render(generator, 0.4)
+    generator.set({ ...base, signal: 'sweep', down: true })
+    expect(generator.progress).toBe(0)
   })
 })
 

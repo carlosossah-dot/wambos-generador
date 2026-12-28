@@ -73,6 +73,26 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/*
+ * iOS 26 desenfoca la parte alta de la página, salvo que en el borde haya un
+ * elemento fijo y opaco: entonces la barra de estado toma su color. Tiene que ser
+ * un elemento real, de más de 10 px de alto y casi todo el ancho (igual que en Wambos RTA).
+ */
+#top-edge {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  #top-edge {
+    display: block;
+    position: fixed;
+    z-index: 4;
+    inset: 0 0 auto;
+    height: calc(12px + env(safe-area-inset-top));
+    background: var(--bg);
+  }
+}
+
 header {
   display: flex;
   flex-wrap: wrap;
@@ -262,7 +282,7 @@ label,
 
 .group label > :is(select, input:not([type='checkbox'])) {
   display: block;
-  width: 130px;
+  width: 140px;
   margin-top: 3px;
 }
 

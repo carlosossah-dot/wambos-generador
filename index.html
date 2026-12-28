@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <div id="top-edge" aria-hidden="true"></div>
     <header>
       <svg class="logo" viewBox="250 90 3500 2700" fill="currentColor" aria-hidden="true"><path d="M294 253c-3-9 3-19 13-19q96-1 187 2c11 0 25 16 30 28l258 606 368 869q14 36 33 71 72 125 215 117c87-5 152-47 185-129 54-133 110-265 159-399 71-196 307-224 445-110 38 31 61 71 79 115q74 195 153 387a225 225 0 0 0 417-5l204-483 434-1033c12-29 27-38 57-37q80 2 162 1c10 0 17 9 13 18l-667 1572a437 437 0 0 1-278 269c-176 54-437 15-539-244q-65-169-134-338-14-37-38-68c-28-32-69-31-97 2q-22 28-35 62c-47 114-89 231-139 343a434 434 0 0 1-794 12l-205-482L296 257zm400 15c-7-16 5-34 22-34h167c20-1 26 11 32 26l368 890 53 131c11 29 22 60 60 60 37 0 46-31 57-59q70-183 143-366a401 401 0 0 1 397-267c189-2 344 94 414 261 50 120 94 242 142 363q10 27 25 49c24 30 63 27 83-5q15-28 27-60l404-999c4-10 16-23 25-24l173-1c17 0 29 17 23 33l-2 5c-153 371-309 742-459 1115-66 166-258 191-376 122-47-27-74-69-94-118l-145-365-15-37c-52-121-154-170-283-139q-105 27-142 128l-145 358-22 55c-56 158-249 186-365 123-46-25-73-65-93-112L973 936zm11 1266c-1-6 8-9 10-3q29 68 61 133c115 233 255 450 450 624a1141 1141 0 0 0 1560-8c223-203 392-445 490-734 2-6 11-5 11 2-18 258-102 491-268 692a1291 1291 0 0 1-927 491A1310 1310 0 0 1 705 1534M2730 498c-485-304-970-309-1457-1-54 34-125 9-147-51v-1c-3-7 8-23 17-30a1385 1385 0 0 1 1603-79c40 24 78 53 117 78q24 14 12 38l-1 2a98 98 0 0 1-144 44"/></svg>
       <h1 translate="no">Wambos Generador</h1>
@@ -49,7 +50,7 @@
             <dd id="level-readout"></dd>
           </div>
           <div id="elapsed-box" hidden>
-            <dt>Avance</dt>
+            <dt id="elapsed-label">Avance</dt>
             <dd id="elapsed"></dd>
           </div>
         </dl>
@@ -88,13 +89,26 @@
         </div>
 
         <div id="sweep-controls" class="group" role="group" aria-label="Barrido" hidden>
-          <label>Desde (Hz)
+          <label>Tipo de barrido
+            <select id="shape">
+              <option value="log">Logarítmico</option>
+              <option value="linear">Lineal</option>
+              <option value="steps">Escalonado</option>
+            </select>
+          </label>
+          <label>Dirección
+            <select id="direction">
+              <option value="up">Ascendente</option>
+              <option value="down">Descendente</option>
+            </select>
+          </label>
+          <label>Mínima (Hz)
             <input id="from" type="text" inputmode="decimal" autocomplete="off" />
           </label>
-          <label>Hasta (Hz)
+          <label>Máxima (Hz)
             <input id="to" type="text" inputmode="decimal" autocomplete="off" />
           </label>
-          <label>Duración
+          <label>Duración total
             <select id="seconds">
               <option value="1">1&nbsp;s</option>
               <option value="3">3&nbsp;s</option>

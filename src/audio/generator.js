@@ -34,6 +34,17 @@ export class PinkFilter {
 }
 
 /**
+ * Frecuencia de un barrido según su avance, de 0 a 1. Logarítmico: el mismo tiempo en cada
+ * octava; lineal: el mismo en cada hercio; escalonado: el mismo en cada paso de `steps`.
+ */
+export function sweepHz({ shape, down, from, to, steps }, progress) {
+  const position = down ? 1 - progress : progress
+  if (shape === 'steps') return steps[Math.min(steps.length - 1, Math.floor(position * steps.length))]
+  if (shape === 'linear') return from + (to - from) * position
+  return from * (to / from) ** position
+}
+
+/**
  * Genera las cuatro señales. `gain` es la amplitud de un seno: los ruidos salen
  * con el mismo valor eficaz que ese seno, así que cambiar de señal no cambia el nivel.
  */
@@ -42,7 +53,7 @@ export class Generator {
     this.sampleRate = sampleRate
     this.fade = 1 - Math.exp(-1 / (FADE * sampleRate))
     this.pink = new PinkFilter()
-    this.settings = { signal: 'pink', gain: 0, hz: 1000, from: 20, to: 20000, seconds: 10, repeat: true, playing: false }
+    this.settings = { signal: 'pink', gain: 0, hz: 1000, shape: 'log', down: false, from: 20, to: 20000, steps: [], seconds: 10, repeat: true, playing: false }
     this.signal = 'pink'
     this.level = 0
     this.phase = 0
@@ -57,7 +68,9 @@ export class Generator {
   }
 
   set(settings) {
-    if (settings.playing && !this.settings.playing) {
+    const { playing, shape, down } = this.settings
+    // Al iniciar, y al cambiar de tipo o de dirección, el barrido empieza de nuevo.
+    if ((settings.playing && !playing) || settings.shape !== shape || settings.down !== down) {
       this.progress = 0
       this.ended = false
     }
@@ -89,10 +102,9 @@ export class Generator {
     return Math.sin(2 * Math.PI * this.phase)
   }
 
-  /** Barrido logarítmico: tarda lo mismo en cada octava. */
   sweep() {
-    const { from, to, seconds, repeat } = this.settings
-    const hz = from * (to / from) ** this.progress
+    const { seconds, repeat } = this.settings
+    const hz = sweepHz(this.settings, this.progress)
     if (!this.ended) this.progress += 1 / (seconds * this.sampleRate)
     if (this.progress >= 1) {
       if (repeat) {

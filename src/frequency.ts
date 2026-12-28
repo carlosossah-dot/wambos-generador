@@ -35,6 +35,11 @@ export function nextBand(hz: number, direction: 1 | -1): number {
     : (BANDS.findLast((band) => band < hz) ?? MIN_HZ)
 }
 
+/** Pasos del barrido escalonado: los dos extremos y las bandas de 1/3 de octava que hay entre ellos. */
+export function sweepSteps(from: number, to: number): number[] {
+  return from === to ? [from] : [from, ...BANDS.filter((band) => band > from && band < to), to]
+}
+
 /** Lee «1000», «31,5», «31.5», «1.000», «1,5k» o «2 kHz»; null si no es un número. */
 export function parseHz(text: string): number | null {
   const match = /^(\d[\d.,]*)(k?)(?:hz)?$/.exec(text.toLowerCase().replace(/\s/g, ''))

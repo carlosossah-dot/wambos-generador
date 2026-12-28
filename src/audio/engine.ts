@@ -1,10 +1,17 @@
+import { sweepSteps } from '../frequency'
+
 export type Signal = 'white' | 'pink' | 'tone' | 'sweep'
+export type SweepShape = 'log' | 'linear' | 'steps'
 
 export interface Settings {
   signal: Signal
   /** Nivel en dBFS: un seno de amplitud máxima es 0. */
   db: number
   hz: number
+  shape: SweepShape
+  /** Descendente: de `to` a `from`. */
+  down: boolean
+  /** Extremos del barrido; `from` es siempre el más grave. */
   from: number
   to: number
   seconds: number
@@ -72,7 +79,7 @@ export class Engine {
       if (data >= 0) this.onProgress(data)
       else this.interrupt()
     }
-    const analyser = new AnalyserNode(context, { fftSize: 8192 })
+    const analyser = new AnalyserNode(context, { fftSize: 8192, smoothingTimeConstant: 0.92 })
     node.connect(analyser).connect(context.destination)
     context.addEventListener('statechange', () => {
       if (this.playing && context.state !== 'running') this.interrupt()
@@ -88,6 +95,6 @@ export class Engine {
 
   private send(): void {
     const { db, ...rest } = this.settings
-    this.node?.port.postMessage({ ...rest, gain: 10 ** (db / 20), playing: this.playing })
+    this.node?.port.postMessage({ ...rest, steps: sweepSteps(rest.from, rest.to), gain: 10 ** (db / 20), playing: this.playing })
   }
 }

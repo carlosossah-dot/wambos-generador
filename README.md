@@ -5,7 +5,10 @@ Generador de señales de audio para el navegador, con la estética de [Wambos RT
 - **Ruido blanco:** la misma energía en cada hercio.
 - **Ruido rosa:** la misma energía en cada octava (−3 dB por octava).
 - **Tono puro:** seno de 20 Hz a 20 kHz. Se elige con el deslizador, escribiendo el valor (`1000`, `31,5`, `2k`), por bandas de 1/3 de octava o arrastrando en la gráfica.
-- **Barrido:** seno logarítmico entre dos frecuencias, de 1 a 60 s, una vez o repetido. Si «Desde» es mayor que «Hasta», baja.
+- **Barrido:** seno entre dos frecuencias, ascendente o descendente, de 1 a 60 s, una vez o repetido.
+  - *Logarítmico:* tarda lo mismo en cada octava.
+  - *Lineal:* tarda lo mismo en cada hercio.
+  - *Escalonado:* se detiene en cada banda de 1/3 de octava; la duración total se reparte entre los pasos.
 
 App: https://carlosossah-dot.github.io/wambos-generador/
 

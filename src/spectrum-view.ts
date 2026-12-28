@@ -7,6 +7,10 @@ const MARGIN = { left: 42, right: 14, top: 22, bottom: 26 }
 /** Un seno de amplitud 1 sale del AnalyserNode a −13,56 dB: mitad de la amplitud, por la ganancia (0,42) de su ventana Blackman. */
 const SINE_OFFSET = -20 * Math.log10(0.5 * 0.42)
 
+/** Medio ancho del pico de un tono, en píxeles, y su caída en dB a una distancia del centro. */
+const PEAK_WIDTH = 14
+const peakDrop = (distance: number) => (MAX_DB - MIN_DB) * (Math.abs(distance) / PEAK_WIDTH) ** 0.7
+
 const X_LABELS: [number, string][] = [
   [20, '20 Hz'], [50, '50'], [100, '100'], [200, '200'], [500, '500'],
   [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k'], [20000, '20k'],
@@ -14,9 +18,7 @@ const X_LABELS: [number, string][] = [
 
 export interface Scene {
   analyser: AnalyserNode | null
-  /** Con ruido, cada columna promedia; con tonos, conserva el máximo. */
-  noise: boolean
-  /** Frecuencia que suena o que va a sonar. */
+  /** Frecuencia que suena o que va a sonar; null con ruido. */
   marker: number | null
   range: [number, number] | null
 }
@@ -26,6 +28,7 @@ export class SpectrumView {
   private readonly canvas: HTMLCanvasElement
   private readonly ctx: CanvasRenderingContext2D
   private data = new Float32Array(0)
+  private samples = new Float32Array(0)
   private ratio = 1
 
   constructor(canvas: HTMLCanvasElement, onResize: () => void) {
@@ -46,7 +49,7 @@ export class SpectrumView {
     return unitToHz(Math.min(1, Math.max(0, unit)))
   }
 
-  draw({ analyser, noise, marker, range }: Scene): void {
+  draw({ analyser, marker, range }: Scene): void {
     const { ctx, ratio } = this
     const style = getComputedStyle(this.canvas)
     const color = (name: string) => style.getPropertyValue(name).trim()
@@ -74,7 +77,7 @@ export class SpectrumView {
     }
 
     if (analyser) {
-      const line = this.trace(analyser, noise, plot, y)
+      const line = marker === null ? this.noise(analyser, plot, y) : this.peak(analyser, marker, x(marker), plot, y)
       const shape = new Path2D(line)
       shape.lineTo(plot.left + plot.width, plot.top + plot.height)
       shape.lineTo(plot.left, plot.top + plot.height)
@@ -101,7 +104,33 @@ export class SpectrumView {
     }
   }
 
-  private trace(analyser: AnalyserNode, noise: boolean, plot: { left: number; width: number }, y: (db: number) => number): Path2D {
+  /**
+   * Pico de un tono o un barrido. La FFT tiene un punto cada 5,9 Hz: en graves saldría
+   * ancho, desplazado y con retraso. La frecuencia exacta ya se sabe, así que solo se
+   * mide el nivel de la salida; el ancho del pico es fijo y no indica nada.
+   */
+  private peak(analyser: AnalyserNode, hz: number, center: number, plot: { left: number; width: number }, y: (db: number) => number): Path2D {
+    if (this.samples.length !== analyser.fftSize) this.samples = new Float32Array(analyser.fftSize)
+    const { samples } = this
+    analyser.getFloatTimeDomainData(samples)
+    // Ciclos enteros: con uno a medias, el nivel de los graves oscilaría.
+    const cycle = analyser.context.sampleRate / hz
+    const count = Math.round(Math.floor(samples.length / cycle) * cycle)
+    let power = 0
+    for (let i = samples.length - count; i < samples.length; i++) power += samples[i] * samples[i]
+    const level = 10 * Math.log10((2 * power) / count)
+    const right = plot.left + plot.width
+    const path = new Path2D()
+    path.moveTo(plot.left, y(center - plot.left < PEAK_WIDTH ? level - peakDrop(center - plot.left) : MIN_DB))
+    for (let d = -PEAK_WIDTH; d <= PEAK_WIDTH; d += 0.5) {
+      const at = center + d
+      if (at > plot.left && at < right) path.lineTo(at, y(level - peakDrop(d)))
+    }
+    path.lineTo(right, y(right - center < PEAK_WIDTH ? level - peakDrop(right - center) : MIN_DB))
+    return path
+  }
+
+  private noise(analyser: AnalyserNode, plot: { left: number; width: number }, y: (db: number) => number): Path2D {
     if (this.data.length !== analyser.frequencyBinCount) this.data = new Float32Array(analyser.frequencyBinCount)
     const { data } = this
     analyser.getFloatFrequencyData(data)
@@ -115,8 +144,7 @@ export class SpectrumView {
       if (end > first) {
         let power = 0
         for (let k = first; k < end; k++) {
-          const value = 10 ** (data[k] / 10)
-          power = noise ? power + value / (end - first) : Math.max(power, value)
+          power += 10 ** (data[k] / 10) / (end - first)
         }
         db = 10 * Math.log10(power)
       } else {
