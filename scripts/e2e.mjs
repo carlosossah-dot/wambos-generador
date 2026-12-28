@@ -1,5 +1,6 @@
 // Verifica la app compilada en Edge real (o CHANNEL=chrome). Uso: npm run build && npm run e2e
 // Con JOBS=<número> cambia cuántas páginas prueba a la vez.
+// Con ONLY=<texto> ejecuta solo los escenarios cuyo nombre lo contiene.
 // Con SHOTS=<carpeta> guarda capturas de pantalla.
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -85,7 +86,18 @@ const drawnPeak = (page) => page.locator('#plot').evaluate((canvas) => {
 const near = (value, expected, tolerance, what) =>
   assert.ok(Math.abs(value - expected) <= tolerance, `${what}: ${value}, se esperaba ${expected} ± ${tolerance}`)
 
-const playing = (page, label) => page.waitForFunction((label) => document.querySelector('#play').textContent === label, label)
+/** Espera a que el botón diga «Detener» (suena) o «Iniciar». Si no llega, cuenta cómo está la página. */
+const playing = (page, label) =>
+  page.waitForFunction((label) => document.querySelector('#play').textContent === label, label, { timeout: 15000 }).catch(async () => {
+    const state = await page.evaluate(() => ({
+      boton: document.querySelector('#play').textContent,
+      desactivado: document.querySelector('#play').disabled,
+      estado: document.querySelector('#status').textContent,
+      audio: window.analyser?.context.state,
+      foco: document.activeElement.id || document.activeElement.tagName,
+    }))
+    throw new Error(`se esperaba «${label}»: ${JSON.stringify(state)}`)
+  })
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
 /** Servidor propio de dist/, que se puede apagar de verdad y publicar una versión nueva. */
@@ -571,7 +583,7 @@ async function run(name, size) {
 }
 
 try {
-  const queue = Object.keys(scenarios).flatMap((name) => Object.keys(sizes).map((size) => [name, size]))
+  const queue = Object.keys(scenarios).filter((name) => name.includes(process.env.ONLY ?? '')).flatMap((name) => Object.keys(sizes).map((size) => [name, size]))
   // Tantas páginas a la vez como núcleos: con más, el audio se entrecorta y las medidas fallan.
   await Promise.all(Array.from({ length: Number(process.env.JOBS) || availableParallelism() }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) await run(...next)
