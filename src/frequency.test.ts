@@ -1,0 +1,24 @@
+import { expect, it } from 'vitest'
+import { hzToUnit, nextBand, parseHz, roundHz, unitToHz } from './frequency'
+
+it.each([
+  ['1000', 1000], ['31,5', 31.5], ['31.5', 31.5], ['1.000', 1000], ['12.500,5 Hz', 12500.5],
+  ['1,5k', 1500], ['1.125 kHz', 1125], ['2 kHz', 2000],
+])('lee «%s»', (text, hz) => expect(parseHz(text)).toBeCloseTo(hz, 6))
+
+it.each(['', 'abc', '-50', '1,2,3', 'k'])('rechaza «%s»', (text) => expect(parseHz(text)).toBeNull())
+
+it('el eje va de 20 Hz a 20 kHz y vuelve', () => {
+  expect(hzToUnit(20)).toBe(0)
+  expect(hzToUnit(20000)).toBe(1)
+  expect(unitToHz(hzToUnit(440))).toBeCloseTo(440)
+  expect(roundHz(unitToHz(1))).toBe(20000)
+  expect(roundHz(unitToHz(0))).toBe(20)
+})
+
+it('salta a la banda contigua sin salirse', () => {
+  expect(nextBand(1000, 1)).toBe(1250)
+  expect(nextBand(1100, -1)).toBe(1000)
+  expect(nextBand(20000, 1)).toBe(20000)
+  expect(nextBand(20, -1)).toBe(20)
+})

@@ -1,0 +1,46 @@
+export const MIN_HZ = 20
+export const MAX_HZ = 20000
+
+const LOG_SPAN = Math.log(MAX_HZ / MIN_HZ)
+
+/** Centros nominales de las bandas de 1/3 de octava. */
+export const BANDS = [
+  20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600,
+  2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000,
+]
+
+/** Frecuencia → posición de 0 a 1 en el eje logarítmico. */
+export function hzToUnit(hz: number): number {
+  return Math.log(hz / MIN_HZ) / LOG_SPAN
+}
+
+export function unitToHz(unit: number): number {
+  return MIN_HZ * Math.exp(unit * LOG_SPAN)
+}
+
+export function clampHz(hz: number): number {
+  return Math.min(MAX_HZ, Math.max(MIN_HZ, hz))
+}
+
+/** Redondea lo elegido a mano alzada a un número fácil de leer. */
+export function roundHz(hz: number): number {
+  const step = hz < 100 ? 0.1 : hz < 1000 ? 1 : 10
+  return clampHz(Number((Math.round(hz / step) * step).toFixed(1)))
+}
+
+/** Banda siguiente (+1) o anterior (−1) a una frecuencia. */
+export function nextBand(hz: number, direction: 1 | -1): number {
+  return direction > 0
+    ? (BANDS.find((band) => band > hz) ?? MAX_HZ)
+    : (BANDS.findLast((band) => band < hz) ?? MIN_HZ)
+}
+
+/** Lee «1000», «31,5», «31.5», «1.000», «1,5k» o «2 kHz»; null si no es un número. */
+export function parseHz(text: string): number | null {
+  const match = /^(\d[\d.,]*)(k?)(?:hz)?$/.exec(text.toLowerCase().replace(/\s/g, ''))
+  if (!match) return null
+  let digits = match[1]
+  if (digits.includes(',') || (!match[2] && /^\d{1,3}(\.\d{3})+$/.test(digits))) digits = digits.replaceAll('.', '')
+  const value = Number(digits.replace(',', '.')) * (match[2] ? 1000 : 1)
+  return Number.isFinite(value) ? value : null
+}

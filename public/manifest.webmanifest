@@ -1,0 +1,17 @@
+{
+  "name": "Wambos Generador: ruido, tonos y barridos",
+  "short_name": "Wambos GEN",
+  "description": "Generador de ruido blanco, ruido rosa, tonos puros y barridos. Funciona sin conexión.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#25282b",
+  "theme_color": "#25282b",
+  "categories": ["utilities", "music"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

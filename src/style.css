@@ -1,0 +1,487 @@
+:root {
+  color-scheme: light;
+  /* Chasis gris y, dentro, pantallas. El color se reserva para la señal y para la captura (rojo). */
+  --bg: #d6d9db;
+  --surface: #eceeef;
+  --screen: #fbfcfc;
+  --text: #15181a;
+  --muted: #4a5257;
+  --line: #b2b8bc;
+  --edge: #70787e;
+  --accent: #15181a;
+  --on-accent: #ffffff;
+  --trace: #0b7a69;
+  --fill-top: rgb(11 122 105 / 0.42);
+  --fill-bottom: rgb(11 122 105 / 0.06);
+  --error: #a81f17;
+  --stop: #b3261e;
+  --mark: #7a3fb0;
+  --grid: #d5d9db;
+  --grid-minor: #eceeef;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #25282b;
+  --surface: #32363a;
+  --screen: #0c0e0f;
+  --text: #f1f3f4;
+  --muted: #a9b0b5;
+  --line: #43484d;
+  --edge: #6d757b;
+  --accent: #f1f3f4;
+  --on-accent: #15181a;
+  --trace: #3fd3ba;
+  --fill-top: rgb(63 211 186 / 0.4);
+  --fill-bottom: rgb(63 211 186 / 0.04);
+  --error: #ffa197;
+  --stop: #d93a30;
+  --mark: #cfa4f5;
+  --grid: #2b2f32;
+  --grid-minor: #191c1e;
+}
+
+/* B612: la letra que Airbus encargó para las pantallas de cabina. Va incluida para usarse sin conexión. */
+@font-face {
+  font-family: B612;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/b612-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: B612;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/b612-latin-700-normal.woff2') format('woff2');
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: calc(12px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 B612, system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+
+.logo {
+  height: 34px;
+  margin-right: -6px;
+}
+
+h1 {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+#status {
+  flex: 1;
+  color: var(--muted);
+}
+
+#status.error {
+  color: var(--error);
+  font-weight: 700;
+}
+
+.theme select {
+  height: 34px;
+  margin-left: 6px;
+}
+
+main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 12px;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.readouts {
+  flex: 1;
+  display: flex;
+  gap: 32px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Anchos fijos, no según el texto: así un número más largo no mueve los demás. */
+.readouts > div {
+  flex: none;
+  width: 122px;
+}
+
+.readouts > .main-readout {
+  width: 300px;
+}
+
+dt {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 17px;
+}
+
+dd {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.main-readout dd {
+  font-size: 40px;
+  line-height: 45px;
+  letter-spacing: -0.02em;
+}
+
+/* Selector de señal: una sola pieza; la elegida va invertida, como el botón principal. */
+.signals {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--edge);
+}
+
+.signals label {
+  position: relative;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.signals input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.signals span {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  background: var(--surface);
+}
+
+.signals label:first-of-type span {
+  border-radius: 4px 0 0 4px;
+}
+
+.signals label:last-of-type span {
+  border-radius: 0 4px 4px 0;
+}
+
+.signals label:hover span {
+  background: color-mix(in srgb, var(--surface) 85%, var(--text));
+}
+
+.signals input:checked + span {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.signals input:focus-visible + span {
+  position: relative;
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.plot {
+  position: relative;
+  flex: 1;
+  min-height: 260px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--screen);
+}
+
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+}
+
+canvas.selectable {
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 16px;
+}
+
+label,
+.bands {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.group .grow {
+  flex: 1 1 320px;
+}
+
+.group label > :is(select, input:not([type='checkbox'])) {
+  display: block;
+  width: 130px;
+  margin-top: 3px;
+}
+
+.group label > input[type='range'] {
+  width: 100%;
+}
+
+.bands > div {
+  display: flex;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.check input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+button,
+select,
+input[type='text'] {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+button,
+select,
+input,
+label {
+  touch-action: manipulation;
+}
+
+/* Safari en iPhone acerca la página al enfocar un campo con letra de menos de 16 px. */
+@media (pointer: coarse) {
+  select,
+  input[type='text'] {
+    font-size: 16px;
+  }
+}
+
+input[type='range'] {
+  height: 40px;
+  accent-color: var(--accent);
+}
+
+output {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:is(button, select, input[type='text']):hover:enabled {
+  border-color: var(--text);
+}
+
+#play {
+  min-width: 176px;
+  height: 44px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+#play:hover:enabled {
+  background: color-mix(in srgb, var(--accent) 82%, var(--bg));
+}
+
+#play.stop {
+  border-color: var(--stop);
+  background: var(--stop);
+  color: #fff;
+}
+
+#play.stop:hover:enabled {
+  border-color: var(--text);
+  background: color-mix(in srgb, var(--stop) 82%, #000);
+}
+
+:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-top: 16px;
+  color: var(--muted);
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 640px) {
+  html {
+    /* Lo enfocado no debe quedar bajo el botón fijo. */
+    scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+
+  body {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+
+  #status {
+    flex: 1 0 100%;
+    order: 1;
+  }
+
+  .theme {
+    margin-left: auto;
+  }
+
+  header {
+    column-gap: 12px;
+  }
+
+  .theme select {
+    width: 104px;
+    margin-left: 0;
+    padding: 0 6px;
+  }
+
+  /* El texto sigue para lectores de pantalla. */
+  .theme span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .readouts {
+    flex-wrap: wrap;
+    gap: 8px 32px;
+  }
+
+  .readouts > .main-readout {
+    width: 100%;
+  }
+
+  .signals {
+    grid-template-columns: repeat(2, 1fr);
+    overflow: hidden;
+  }
+
+  .signals label span {
+    border-radius: 0 !important;
+  }
+
+  .group label:not(.grow, .check) {
+    flex: 1 1 120px;
+  }
+
+  .group label > :is(select, input[type='text']) {
+    width: 100%;
+  }
+
+  /* El botón de inicio, siempre a mano del pulgar. */
+  .actions {
+    position: fixed;
+    z-index: 1;
+    inset: auto 0 0;
+    padding: 10px max(16px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+    border-top: 1px solid var(--line);
+    background: var(--bg);
+  }
+
+  #play {
+    width: 100%;
+  }
+}
