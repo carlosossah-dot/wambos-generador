@@ -7,6 +7,8 @@ Generador de señales de audio para el navegador, con la estética de [Wambos RT
 - **Tono puro:** seno de 20 Hz a 20 kHz. Se elige con el deslizador, escribiendo el valor (`1000`, `31,5`, `2k`), por bandas de 1/3 de octava o arrastrando en la gráfica.
 - **Barrido:** seno logarítmico entre dos frecuencias, de 1 a 60 s, una vez o repetido. Si «Desde» es mayor que «Hasta», baja.
 
+App: https://carlosossah-dot.github.io/wambos-generador/
+
 ## Instalarla y usarla sin conexión
 
 Ábrela una vez con internet hasta que abajo ponga «Lista para usarse sin conexión».
@@ -27,6 +29,8 @@ npm run e2e      # revisa dist/ en Edge (CHANNEL=chrome para usar Chrome)
 ```
 
 `dist/` es un sitio estático con rutas relativas. Tiene que servirse por HTTPS (o en localhost): sin él, el navegador no permite AudioWorklet ni instalar la app.
+
+Cada cambio en `main` se publica solo en GitHub Pages si pasan las pruebas.
 
 ## Nivel
 
